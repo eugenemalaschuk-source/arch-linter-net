@@ -17,8 +17,11 @@ internal readonly record struct ArchitectureSourceFileVersion(DateTime WriteTime
 {
     internal static ArchitectureSourceFileVersion Read(IArchitectureFileSystem fileSystem, string path)
     {
-        return fileSystem is IArchitectureSourceFileVersionProvider provider
-            ? provider.GetVersion(path)
-            : new ArchitectureSourceFileVersion(fileSystem.GetLastWriteTimeUtc(path), Length: -1);
+        if (fileSystem is IArchitectureSourceFileVersionProvider provider)
+        {
+            return provider.GetVersion(path);
+        }
+
+        return new ArchitectureSourceFileVersion(fileSystem.GetLastWriteTimeUtc(path), Length: -1);
     }
 }

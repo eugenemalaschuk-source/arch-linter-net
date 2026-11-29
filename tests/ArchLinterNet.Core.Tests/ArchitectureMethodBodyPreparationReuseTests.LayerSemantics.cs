@@ -146,13 +146,25 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
 
     private sealed class NamespaceMismatchFailingFileSystem : IArchitectureFileSystem
     {
-        public bool FileExists(string path) => false;
+        public bool FileExists(string path)
+        {
+            return false;
+        }
 
-        public string ReadAllText(string path) => throw new IOException("Injected initial read failure.");
+        public string ReadAllText(string path)
+        {
+            throw new IOException("Injected initial read failure.");
+        }
 
-        public IEnumerable<string> ReadLines(string path) => ["namespace Unrelated.Namespace;"];
+        public IEnumerable<string> ReadLines(string path)
+        {
+            return ["namespace Unrelated.Namespace;"];
+        }
 
-        public bool DirectoryExists(string path) => true;
+        public bool DirectoryExists(string path)
+        {
+            return true;
+        }
 
         public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
         {
@@ -164,9 +176,15 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             return [];
         }
 
-        public DateTime GetLastWriteTimeUtc(string path) => DateTime.UnixEpoch;
+        public DateTime GetLastWriteTimeUtc(string path)
+        {
+            return DateTime.UnixEpoch;
+        }
 
-        public string GetCurrentDirectory() => Path.GetTempPath();
+        public string GetCurrentDirectory()
+        {
+            return Path.GetTempPath();
+        }
     }
 
     private sealed class ReadAllTextFailingFileSystem : IArchitectureFileSystem

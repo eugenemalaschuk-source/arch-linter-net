@@ -188,9 +188,12 @@ public sealed partial class SourceParsingReuseTests
 
         public ArchitectureSourceFileVersion GetVersion(string path)
         {
-            return Inner is IArchitectureSourceFileVersionProvider provider
-                ? provider.GetVersion(path)
-                : ArchitectureSourceFileVersion.Read(Inner, path);
+            if (Inner is IArchitectureSourceFileVersionProvider provider)
+            {
+                return provider.GetVersion(path);
+            }
+
+            return ArchitectureSourceFileVersion.Read(Inner, path);
         }
 
         public virtual bool FileExists(string path)
