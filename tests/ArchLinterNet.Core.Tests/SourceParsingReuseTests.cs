@@ -688,6 +688,34 @@ public sealed partial class SourceParsingReuseTests
         }
     }
 
+    [Test]
+    public void SourceChangedDuringVerification_IsRetriedBeforePublication()
+    {
+        string root = Path.Combine(_repositoryRoot, "verify-change-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
+            File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
+            File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
+
+            MutateOnSecondReadFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real, assemblyInfo, FriendSource("New.Friend"), stableVersion);
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("Sample.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+            Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["New.Friend"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class AbaFileSystem(IArchitectureFileSystem inner, string sourcePath, string versionB, DateTime preservedVersion)
         : DelegatingFileSystem
     {
@@ -717,6 +745,27 @@ public sealed partial class SourceParsingReuseTests
             }
 
             return base.GetVersion(path);
+        }
+    }
+
+    private sealed class MutateOnSecondReadFileSystem(
+        IArchitectureFileSystem inner, string sourcePath, string newContent, DateTime preservedVersion)
+        : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private int _reads;
+
+        public override string ReadAllText(string path)
+        {
+            if (string.Equals(path, sourcePath, StringComparison.OrdinalIgnoreCase)
+                && Interlocked.Increment(ref _reads) == 2)
+            {
+                File.WriteAllText(sourcePath, newContent);
+                File.SetLastWriteTimeUtc(sourcePath, preservedVersion);
+            }
+
+            return base.ReadAllText(path);
         }
     }
 }

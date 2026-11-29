@@ -64,13 +64,15 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             // Publish only after the snapshot has been validated. Publishing first would allow a
             // concurrent project to reuse content built from a different version (an ABA race).
             if (!ComputeFingerprint(key).Equals(before)) continue;
-            if (digests is not null && !ContentIsUnchanged(digests))
+            bool contentChanged = digests is not null && !ContentIsUnchanged(digests);
+            bool versionChanged = !ComputeFingerprint(key).Equals(before);
+            if (contentChanged || versionChanged)
             {
                 // The rejected snapshot's text may already be in the shared cache; drop those
                 // entries so the retry reads the current file instead of reusing version B.
                 if (_sourceTextCache is not null && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem))
                 {
-                    foreach (ContentStamp stamp in digests)
+                    foreach (ContentStamp stamp in digests ?? [])
                     {
                         _sourceTextCache.Invalidate(stamp.Path);
                     }
