@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ArchLinterNet.Core.IO;
 
 namespace ArchLinterNet.Core.BuildState;
 
@@ -25,6 +26,18 @@ public static class BuildStateCanonicalHasher
     public static string ComputeBuildInputFingerprint(
         string projectPath, string repositoryRoot, CancellationToken cancellationToken = default)
     {
+        return ComputeBuildInputFingerprint(projectPath, repositoryRoot, null, null, cancellationToken);
+    }
+
+    // Internal observation seam for issue #1133 evidence: directory visits and candidate files
+    // observed during traversal are reported without changing the accepted input set or digest.
+    internal static string ComputeBuildInputFingerprint(
+        string projectPath,
+        string repositoryRoot,
+        Action<string>? onDirectoryVisited,
+        Action<string>? onFileVisited,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
 
@@ -40,7 +53,7 @@ public static class BuildStateCanonicalHasher
 
         // Checked before each file is hashed (not once up front) — a project directory can carry
         // many source files, and this is the fingerprint's actual expensive-work boundary.
-        foreach (string file in EnumerateRelevantFiles(projectDirectory))
+        foreach (string file in EnumerateRelevantFiles(projectDirectory, onDirectoryVisited, onFileVisited))
         {
             cancellationToken.ThrowIfCancellationRequested();
             string repoRelative = ToRepositoryRelativePath(file, repositoryRoot);
@@ -98,14 +111,23 @@ public static class BuildStateCanonicalHasher
         return relative.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
     }
 
-    private static IEnumerable<string> EnumerateRelevantFiles(string projectDirectory)
+    private static IEnumerable<string> EnumerateRelevantFiles(
+        string projectDirectory,
+        Action<string>? onDirectoryVisited,
+        Action<string>? onFileVisited)
     {
         if (!Directory.Exists(projectDirectory))
         {
             yield break;
         }
 
-        foreach (string file in Directory.EnumerateFiles(projectDirectory, "*", SearchOption.AllDirectories))
+        // The hasher's rule excludes only a top-level bin/obj subtree. Evaluate it at directory
+        // entry so a large excluded tree is not walked; keep the per-file check as an exactness
+        // guard for the accepted input set.
+        foreach (string file in ExcludedSubtreeEnumeration.EnumerateFiles(
+                     projectDirectory, "*",
+                     directory => IsUnderBuildOutputDirectory(directory, projectDirectory),
+                     onDirectoryVisited, onFileVisited))
         {
             if (IsUnderBuildOutputDirectory(file, projectDirectory))
             {

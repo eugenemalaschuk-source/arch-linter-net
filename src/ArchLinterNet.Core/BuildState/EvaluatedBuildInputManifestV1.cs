@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using ArchLinterNet.Core.IO;
 
 namespace ArchLinterNet.Core.BuildState;
 
@@ -33,6 +34,24 @@ public static class EvaluatedBuildInputManifestCollector
         string? runtimeIdentifier = null,
         CancellationToken cancellationToken = default)
     {
+        return Collect(
+            projectPath, repositoryRoot, configuration, targetFramework, platform, runtimeIdentifier,
+            null, null, cancellationToken);
+    }
+
+    // Internal observation seam for issue #1133 evidence: directory visits and candidate source
+    // files observed during traversal are reported without changing eligibility, reasons or digest.
+    internal static EvaluatedBuildInputManifestV1 Collect(
+        string projectPath,
+        string repositoryRoot,
+        string? configuration,
+        string? targetFramework,
+        string? platform,
+        string? runtimeIdentifier,
+        Action<string>? onDirectoryVisited,
+        Action<string>? onFileVisited,
+        CancellationToken cancellationToken)
+    {
         string root = Path.GetFullPath(repositoryRoot);
         string project = BuildStatePathResolution.ResolveAbsoluteProjectPath(root, projectPath);
         string projectDirectory = Path.GetDirectoryName(project)
@@ -53,11 +72,18 @@ public static class EvaluatedBuildInputManifestCollector
         // rejected below because static glob semantics can be changed by imports/properties.
         if (!context.Budget.IsExhausted)
         {
-            foreach (string source in Directory.EnumerateFiles(projectDirectory, "*.cs", new EnumerationOptions
+            // The manifest's rule excludes only a top-level bin/obj subtree. Prune those at the
+            // directory entry while retaining the original reparse-point skip, per-file filter,
+            // budget boundary and fail-closed AddFile checks for every accepted source file.
+            EnumerationOptions sourceOptions = new()
             {
                 RecurseSubdirectories = true,
                 AttributesToSkip = FileAttributes.ReparsePoint
-            })
+            };
+            foreach (string source in ExcludedSubtreeEnumeration.EnumerateFiles(
+                         projectDirectory, "*.cs",
+                         directory => IsBuildOutputDirectoryEntry(directory, projectDirectory),
+                         sourceOptions, onDirectoryVisited, onFileVisited)
                          .Where(path => !IsBuildOutput(path, projectDirectory)))
             {
                 AddFile(source, context, cancellationToken);
@@ -305,6 +331,18 @@ public static class EvaluatedBuildInputManifestCollector
         string relative = Path.GetRelativePath(projectDirectory, path);
         return relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A directory's whole subtree is excluded exactly when the directory itself lies under a
+    // top-level bin/obj entry. Nested bin/obj directories keep their original ineligibility
+    // semantics: they are still traversed and still added as inputs.
+    private static bool IsBuildOutputDirectoryEntry(string directory, string projectDirectory)
+    {
+        string relative = Path.GetRelativePath(projectDirectory, directory);
+        return relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(relative, "bin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(relative, "obj", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsContained(string path, string root) =>

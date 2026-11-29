@@ -160,8 +160,13 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     {
         if (!_fileSystem.DirectoryExists(directory)) return DirectoryFingerprint.Empty;
 
+        // Inventory fingerprints are positional, so the original two-key ordering is retained
+        // after pruning. Excluded bin/obj subtrees are rejected at the directory entry boundary.
         return new DirectoryFingerprint(
-            _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+            ExcludedSubtreeEnumeration.EnumerateFiles(
+                    directory, "*.cs",
+                    child => ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, child),
+                    _fileSystem)
                 .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
                 .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(file => file, StringComparer.Ordinal)
