@@ -162,20 +162,8 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         Dictionary<string, string> resolvedAssemblyPaths = new(StringComparer.Ordinal);
         Dictionary<string, string> resolvedAssemblyPathsByProject = new(StringComparer.OrdinalIgnoreCase);
 
-        Dictionary<string, int> projectCountsByDirectory = new(ArchitectureProjectSourceInventory.DirectoryComparer);
-        foreach (string projectPath in projectPaths.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            string directory = Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? string.Empty;
-            projectCountsByDirectory[directory] = projectCountsByDirectory.GetValueOrDefault(directory) + 1;
-        }
-
-        HashSet<string> sharedDirectories = projectCountsByDirectory
-            .Where(pair => pair.Value > 1)
-            .Select(pair => pair.Key)
-            .ToHashSet(ArchitectureProjectSourceInventory.DirectoryComparer);
-
         using ArchitectureProjectSourceInventory sourceInventory =
-            new(_fileSystem, sourceTextCache, benchmarkWorkObserver, sharedDirectories);
+            new(_fileSystem, sourceTextCache, benchmarkWorkObserver);
 
         foreach (string projectPath in projectPaths.Distinct(StringComparer.OrdinalIgnoreCase))
         {

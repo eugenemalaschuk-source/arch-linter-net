@@ -472,19 +472,58 @@ public sealed partial class SourceParsingReuseTests
 
             AbaFileSystem fileSystem = new(
                 ArchitectureFileSystem.Real, assemblyInfo, FriendSource("New.Friend"), stableVersion);
+            using ArchitectureSourceTextCache cache = new(fileSystem);
             ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
                 CreateDocument("Sample.csproj", "Other.csproj"), root, resolveAssemblyOutputs: false,
-                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+                benchmarkWorkObserver: null, cache, CancellationToken.None);
 
             Assert.That(discovery.DiscoveredProjects.SelectMany(project => project.FriendAssemblies)
                     .Select(friend => friend.AssemblyName),
                 Is.EqualTo(["Old.Friend", "Old.Friend"]),
                 "A snapshot built from version B must not be published under a restored version A.");
+            Assert.That(cache.TryGet(assemblyInfo, out string cachedText), Is.True);
+            Assert.That(cachedText, Does.Contain("Old.Friend"),
+            "The rejected version-B text must have been evicted from the shared cache.");
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Test]
+    public void DiscoveryWithAndWithoutCache_ProducesEquivalentFacts()
+    {
+        FakeArchitectureFileSystem fileSystem = CreateFileSystem();
+        DateTime baseTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        fileSystem.AddFile($"{_repositoryRoot}/AssemblyInfo.cs", FriendSource("Shared.Friend"), baseTime);
+        fileSystem.AddFile($"{_repositoryRoot}/First.csproj", ProjectFile("First"), baseTime);
+        fileSystem.AddFile($"{_repositoryRoot}/Second.csproj", ProjectFile("Second"), baseTime);
+        fileSystem.AddFile($"{_repositoryRoot}/bin/Debug/net10.0/First.dll", string.Empty, baseTime.AddMinutes(10));
+        fileSystem.AddFile($"{_repositoryRoot}/bin/Debug/net10.0/Second.dll", string.Empty, baseTime.AddMinutes(-10));
+
+        using ArchitectureSourceTextCache cache = new(fileSystem);
+        ArchitectureProjectDiscoveryService service = new(fileSystem);
+        ProjectDiscoveryResult cached = service.ResolveAndApply(
+            CreateDocument("First.csproj", "Second.csproj"), _repositoryRoot, true,
+            benchmarkWorkObserver: null, cache, CancellationToken.None);
+        ProjectDiscoveryResult direct = service.ResolveAndApply(
+            CreateDocument("First.csproj", "Second.csproj"), _repositoryRoot, true,
+            benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cached.TargetAssemblyNames, Is.EqualTo(direct.TargetAssemblyNames));
+            Assert.That(cached.ResolvedAssemblyPaths, Is.EqualTo(direct.ResolvedAssemblyPaths));
+            Assert.That(cached.DiscoveredProjects.SelectMany(project => project.FriendAssemblies)
+                    .Select(friend => (friend.AssemblyName, friend.SourcePath)),
+                Is.EqualTo(direct.DiscoveredProjects.SelectMany(project => project.FriendAssemblies)
+                    .Select(friend => (friend.AssemblyName, friend.SourcePath))));
+            Assert.That(cached.Diagnostics.Select(diagnostic => (diagnostic.Kind, diagnostic.Subject)),
+                Is.EqualTo(direct.Diagnostics.Select(diagnostic => (diagnostic.Kind, diagnostic.Subject))));
+            Assert.That(cached.Diagnostics.Select(diagnostic => diagnostic.Kind),
+                Has.Some.EqualTo("stale project build output"));
+        });
     }
 
     private static IReadOnlyList<string> ReadFriends(ArchitectureSourceTextCache cache)
@@ -615,6 +654,37 @@ public sealed partial class SourceParsingReuseTests
             }
 
             return base.ReadAllText(path);
+        }
+    }
+
+    [Test]
+    public void SingleProjectAbaWithCache_IsRejected()
+    {
+        string root = Path.Combine(_repositoryRoot, "aba-single-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
+            File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
+            File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
+
+            AbaFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real, assemblyInfo, FriendSource("New.Friend"), stableVersion);
+            using ArchitectureSourceTextCache cache = new(fileSystem);
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("Sample.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, cache, CancellationToken.None);
+
+            Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["Old.Friend"]));
+            Assert.That(cache.TryGet(assemblyInfo, out string cachedText), Is.True);
+            Assert.That(cachedText, Does.Contain("Old.Friend"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 

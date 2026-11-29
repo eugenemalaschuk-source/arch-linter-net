@@ -14,6 +14,7 @@ internal sealed class BenchmarkWorkObserver
     private long _friendAssemblySourceFilesEnumerated;
     private long _friendAssemblySourceFileParses;
     private long _friendAssemblySourceFileReads;
+    private long _friendAssemblySourceVerificationReads;
     private long _layerMembershipProbes;
     private long _methodBodyBuildContextResolutions;
     private long _methodBodyCompilationCalls;
@@ -43,6 +44,8 @@ internal sealed class BenchmarkWorkObserver
     internal long FriendAssemblySourceFilesEnumerated =>
         Interlocked.Read(ref _friendAssemblySourceFilesEnumerated);
     internal long FriendAssemblySourceFileReads => Interlocked.Read(ref _friendAssemblySourceFileReads);
+    internal long FriendAssemblySourceVerificationReads =>
+        Interlocked.Read(ref _friendAssemblySourceVerificationReads);
     internal long FriendAssemblySourceFileParses => Interlocked.Read(ref _friendAssemblySourceFileParses);
     internal long MethodBodyCompilationCalls => Interlocked.Read(ref _methodBodyCompilationCalls);
     internal long MethodBodySyntaxTrees => Interlocked.Read(ref _methodBodySyntaxTrees);
@@ -98,6 +101,11 @@ internal sealed class BenchmarkWorkObserver
     internal void RecordFriendAssemblySourceFileRead()
     {
         Interlocked.Increment(ref _friendAssemblySourceFileReads);
+    }
+
+    internal void RecordFriendAssemblySourceVerificationRead()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceVerificationReads);
     }
 
     internal void RecordFriendAssemblySourceFileParse()
@@ -193,6 +201,7 @@ internal sealed class BenchmarkWorkObserver
             FriendAssemblySourceDirectoriesEnumerated);
         AddIfObserved(values, nameof(FriendAssemblySourceFilesEnumerated), FriendAssemblySourceFilesEnumerated);
         AddIfObserved(values, nameof(FriendAssemblySourceFileReads), FriendAssemblySourceFileReads);
+        AddIfObserved(values, nameof(FriendAssemblySourceVerificationReads), FriendAssemblySourceVerificationReads);
         AddIfObserved(values, nameof(FriendAssemblySourceFileParses), FriendAssemblySourceFileParses);
         AddIfObserved(values, nameof(MethodBodyCompilationCalls), MethodBodyCompilationCalls);
         AddIfObserved(values, nameof(MethodBodySyntaxTrees), MethodBodySyntaxTrees);

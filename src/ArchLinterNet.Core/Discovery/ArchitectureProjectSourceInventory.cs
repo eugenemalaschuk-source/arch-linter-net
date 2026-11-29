@@ -21,9 +21,6 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     private static readonly StringComparer _directoryComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static StringComparer DirectoryComparer => _directoryComparer;
-
-    private readonly IReadOnlySet<string>? _sharedDirectories;
 
     private readonly IArchitectureFileSystem _fileSystem;
     private readonly ArchitectureSourceTextCache? _sourceTextCache;
@@ -35,13 +32,11 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     internal ArchitectureProjectSourceInventory(
         IArchitectureFileSystem fileSystem,
         ArchitectureSourceTextCache? sourceTextCache,
-        BenchmarkWorkObserver? benchmarkWorkObserver,
-        IReadOnlySet<string>? sharedDirectories = null)
+        BenchmarkWorkObserver? benchmarkWorkObserver)
     {
         _fileSystem = fileSystem;
         _sourceTextCache = sourceTextCache;
         _benchmarkWorkObserver = benchmarkWorkObserver;
-        _sharedDirectories = sharedDirectories;
     }
 
     internal ArchitectureProjectSourceSnapshot BeginProject(string projectDirectory)
@@ -69,12 +64,18 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             // Publish only after the snapshot has been validated. Publishing first would allow a
             // concurrent project to reuse content built from a different version (an ABA race).
             if (!ComputeFingerprint(key).Equals(before)) continue;
-            // ABA content verification matters only when more than one project can reuse this
-            // snapshot. Distinct-root discovery keeps its original single-read cost.
-            if (_sharedDirectories?.Contains(key) == true
-                && digests is not null
-                && !ContentIsUnchanged(digests))
+            if (digests is not null && !ContentIsUnchanged(digests))
             {
+                // The rejected snapshot's text may already be in the shared cache; drop those
+                // entries so the retry reads the current file instead of reusing version B.
+                if (_sourceTextCache is not null && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem))
+                {
+                    foreach (ContentStamp stamp in digests)
+                    {
+                        _sourceTextCache.Invalidate(stamp.Path);
+                    }
+                }
+
                 continue;
             }
 
@@ -134,12 +135,10 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     {
         foreach (ContentStamp stamp in digests)
         {
-            // Bypass a compatible text cache so this check observes the file, not the snapshot.
-            // Without a cache the file-system seam itself is authoritative and observable.
-            bool bypassCache = _sourceTextCache is not null
-                               && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem);
-            string currentText = bypassCache && File.Exists(stamp.Path)
-                ? File.ReadAllText(stamp.Path)
+            _benchmarkWorkObserver?.RecordFriendAssemblySourceVerificationRead();
+            string currentText = _sourceTextCache is not null
+                                 && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem)
+                ? _sourceTextCache.ReadUncached(stamp.Path)
                 : _fileSystem.ReadAllText(stamp.Path);
             if (!string.Equals(stamp.Checksum, Checksum(currentText), StringComparison.Ordinal))
             {

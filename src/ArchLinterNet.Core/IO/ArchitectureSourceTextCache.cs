@@ -144,6 +144,22 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
             $"Source file '{key}' changed during {ReadAttempts} consecutive read attempts.");
     }
 
+    // Verification reads must come from the same file-system adapter but must not be served by
+    // (or repopulate) the snapshot cache.
+    internal string ReadUncached(string path)
+    {
+        return _fileSystem.ReadAllText(NormalizePath(path));
+    }
+
+    // A snapshot rejected by content verification must not survive into a retry.
+    internal void Invalidate(string path)
+    {
+        lock (_gate)
+        {
+            Remove(NormalizePath(path));
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)

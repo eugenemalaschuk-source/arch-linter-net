@@ -139,6 +139,44 @@ public sealed class SourceParsingReuseBenchmarkHarness
         }
     }
 
+    // Large shared-root shape with the production source-text cache enabled. The discovery-only
+    // shape above isolates the inventory; this one measures the wired run path.
+    [Test]
+    [CancelAfter(300_000)]
+    public void MeasureSharedRootWithProductionCache()
+    {
+        using var fixture = SourcePreparationFixture.Create(
+            new Shape("shared-root-p10-f10000-cached", 1, 10, 10000));
+        BenchmarkWorkObserver observer = new();
+        using ArchitectureSourceTextCache cache = new();
+        ArchitectureProjectDiscoveryService service = new();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long heapBefore = GC.GetTotalMemory(forceFullCollection: true);
+        long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+        ProjectDiscoveryResult discovery = service.ResolveAndApply(
+            fixture.CreateDocument(), fixture.RepositoryRoot, resolveAssemblyOutputs: true,
+            observer, cache, CancellationToken.None);
+        long peakHeap = Math.Max(heapBefore, GC.GetTotalMemory(forceFullCollection: false));
+        long allocated = Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore);
+        long heapAfter = GC.GetTotalMemory(forceFullCollection: true);
+
+        TestContext.Out.WriteLine(
+            $"shape=shared-root-with-cache; files=10000; projects=10; " +
+            $"friend_reads={observer.FriendAssemblySourceFileReads}; " +
+            $"friend_parses={observer.FriendAssemblySourceFileParses}; " +
+            $"verification_reads={observer.FriendAssemblySourceVerificationReads}; " +
+            $"cache_hits={observer.SourceTextCacheHits}; cache_misses={observer.SourceTextCacheMisses}; " +
+            $"retained_chars={cache.RetainedCharacters}; retained_entries={cache.RetainedEntries}; " +
+            $"peak_managed_heap_bytes={peakHeap}; allocated_bytes={allocated}; " +
+            $"retained_heap_delta_bytes={Math.Max(0, heapAfter - heapBefore)}; " +
+            $"discovered_projects={discovery.DiscoveredProjects.Count}; " +
+            $"friend_assemblies={discovery.DiscoveredProjects.Sum(project => project.FriendAssemblies.Count)}; " +
+            $"diagnostics={discovery.Diagnostics.Count}");
+    }
+
     // FIFO eviction under a budget smaller than the repository: correctness is unchanged, only
     // reuse is lost. The counters make that trade-off explicit.
     [Test]
@@ -251,6 +289,8 @@ public sealed class SourceParsingReuseBenchmarkHarness
             $"cs_reads_median={Median(samples, sample => sample.SourceReads)}; " +
             $"cs_enumerations_median={Median(samples, sample => sample.SourceEnumerations)}; " +
             $"write_time_stats_median={Median(samples, sample => sample.WriteTimeStats)}; " +
+            $"verification_reads_median={Median(samples, sample => sample.VerificationReads)}; " +
+            $"peak_managed_heap_bytes_median={Median(samples, sample => sample.PeakHeapBytes)}; " +
             $"project_file_parses={samples[0].ProjectFileParses}; " +
             $"discovered_projects={samples[0].DiscoveredProjects}; " +
             $"friend_assemblies={samples[0].FriendAssemblies}; " +
@@ -261,7 +301,8 @@ public sealed class SourceParsingReuseBenchmarkHarness
         {
             TestContext.Out.WriteLine(
                 $"  sample cs_reads={sample.SourceReads}; cs_enumerations={sample.SourceEnumerations}; " +
-                $"write_time_stats={sample.WriteTimeStats}; wall_ms={sample.WallMilliseconds:F2}; " +
+                $"write_time_stats={sample.WriteTimeStats}; verification_reads={sample.VerificationReads}; " +
+                $"peak_managed_heap_bytes={sample.PeakHeapBytes}; wall_ms={sample.WallMilliseconds:F2}; " +
                 $"allocated_bytes={sample.AllocatedBytes}; retained_heap_delta_bytes={sample.RetainedHeapBytes}");
         }
     }
@@ -281,6 +322,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
         ProjectDiscoveryResult discovery = service.ResolveAndApply(
             document, repositoryRoot, resolveAssemblyOutputs: true, observer, CancellationToken.None);
         stopwatch.Stop();
+        long peakHeap = Math.Max(heapBefore, GC.GetTotalMemory(forceFullCollection: false));
         long allocated = Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore);
         long heapAfter = GC.GetTotalMemory(forceFullCollection: true);
 
@@ -288,6 +330,8 @@ public sealed class SourceParsingReuseBenchmarkHarness
             (decimal)stopwatch.Elapsed.TotalMilliseconds,
             allocated,
             Math.Max(0, heapAfter - heapBefore),
+            peakHeap,
+            observer.FriendAssemblySourceVerificationReads,
             fileSystem.SourceFileReads,
             fileSystem.SourceFileEnumerations,
             fileSystem.WriteTimeStats,
@@ -351,6 +395,8 @@ public sealed class SourceParsingReuseBenchmarkHarness
         decimal WallMilliseconds,
         long AllocatedBytes,
         long RetainedHeapBytes,
+        long PeakHeapBytes,
+        long VerificationReads,
         long SourceReads,
         long SourceEnumerations,
         long WriteTimeStats,
