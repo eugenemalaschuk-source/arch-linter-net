@@ -274,9 +274,40 @@ public sealed class SourceParsingReuseBenchmarkHarness
                 {
                     ArchitectureAnalysisSession baselineSession = new(baselineContext, document, null, false, null);
                     int baselineFactCount = baselineSession.SourceFileFactIndex.AllFacts.Count;
+                    var cachedDeclarations = session.SourceFileFactIndex.SourceDeclarations
+                        .Select(declaration => (
+                            declaration.AssemblyName,
+                            declaration.FullTypeName,
+                            declaration.TypeKind,
+                            declaration.IsPartial,
+                            declaration.IsAbstract,
+                            SourcePath: declaration.SourceFilePath.Replace('\\', '/'),
+                            declaration.SourceLine))
+                        .OrderBy(item => item.FullTypeName)
+                        .ThenBy(item => item.SourcePath)
+                        .ToArray();
+                    var baselineDeclarations = baselineSession.SourceFileFactIndex.SourceDeclarations
+                        .Select(declaration => (
+                            declaration.AssemblyName,
+                            declaration.FullTypeName,
+                            declaration.TypeKind,
+                            declaration.IsPartial,
+                            declaration.IsAbstract,
+                            SourcePath: declaration.SourceFilePath.Replace('\\', '/'),
+                            declaration.SourceLine))
+                        .OrderBy(item => item.FullTypeName)
+                        .ThenBy(item => item.SourcePath)
+                        .ToArray();
+
                     Assert.That(baselineFactCount, Is.EqualTo(factCount));
+                    Assert.That(baselineDeclarations, Is.EqualTo(cachedDeclarations));
+                    Assert.That(cachedDeclarations.Length, Is.EqualTo(FileCount),
+                        "Every generated source declaration must be present in the cached session.");
+                    Assert.That(cachedDeclarations.Select(item => item.SourcePath).Distinct().Count(),
+                        Is.EqualTo(FileCount));
                     TestContext.Out.WriteLine(
-                        $"shape=full-pipeline-parity; baseline_declared_type_facts={baselineFactCount}");
+                        $"shape=full-pipeline-parity; baseline_declared_type_facts={baselineFactCount}; " +
+                        $"matched_source_declarations={cachedDeclarations.Length}");
                 }
                 finally
                 {

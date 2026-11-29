@@ -413,4 +413,61 @@ public sealed partial class SourceParsingReuseTests
             return files;
         }
     }
+
+    [Test]
+    public void ChangeAfterAVerifiedFile_IsCaughtByFinalFingerprintCheck()
+    {
+        string root = Path.Combine(_repositoryRoot, "late-change-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime initialVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string firstSource = Path.Combine(root, "A.cs");
+            string secondSource = Path.Combine(root, "B.cs");
+            File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(firstSource, FriendSource("A.Friend"));
+            File.WriteAllText(secondSource, "namespace Sample; class B { }");
+            File.SetLastWriteTimeUtc(firstSource, initialVersion);
+
+            MutateAfterFirstVerificationFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real, firstSource, secondSource,
+                FriendSource("A.Changed.Friend"), initialVersion.AddMinutes(1));
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("Sample.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+            Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["A.Changed.Friend"]),
+                "A change after A.cs passed checksum verification must be caught before publication.");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class MutateAfterFirstVerificationFileSystem(
+        IArchitectureFileSystem inner,
+        string firstSource,
+        string secondSource,
+        string replacement,
+        DateTime laterVersion)
+        : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private int _secondSourceReads;
+
+        public override string ReadAllText(string path)
+        {
+            if (string.Equals(path, secondSource, StringComparison.OrdinalIgnoreCase)
+                && Interlocked.Increment(ref _secondSourceReads) == 2)
+            {
+                File.WriteAllText(firstSource, replacement);
+                File.SetLastWriteTimeUtc(firstSource, laterVersion);
+            }
+
+            return base.ReadAllText(path);
+        }
+    }
 }
