@@ -43,6 +43,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
                  {
                      new Shape("shared-root-p1-f8", 1, 1, 8),
                      new Shape("shared-root-p10-f200", 1, 10, 200),
+                     new Shape("shared-root-p10-f10000", 1, 10, 10000),
                      new Shape("distinct-roots-p10-f20", 10, 1, 20),
                  })
         {

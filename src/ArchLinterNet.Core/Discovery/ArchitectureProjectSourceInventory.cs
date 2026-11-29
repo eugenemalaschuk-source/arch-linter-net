@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Profiling;
@@ -19,6 +21,10 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     private static readonly StringComparer _directoryComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    internal static StringComparer DirectoryComparer => _directoryComparer;
+
+    private readonly IReadOnlySet<string>? _sharedDirectories;
+
     private readonly IArchitectureFileSystem _fileSystem;
     private readonly ArchitectureSourceTextCache? _sourceTextCache;
     private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
@@ -29,11 +35,13 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     internal ArchitectureProjectSourceInventory(
         IArchitectureFileSystem fileSystem,
         ArchitectureSourceTextCache? sourceTextCache,
-        BenchmarkWorkObserver? benchmarkWorkObserver)
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        IReadOnlySet<string>? sharedDirectories = null)
     {
         _fileSystem = fileSystem;
         _sourceTextCache = sourceTextCache;
         _benchmarkWorkObserver = benchmarkWorkObserver;
+        _sharedDirectories = sharedDirectories;
     }
 
     internal ArchitectureProjectSourceSnapshot BeginProject(string projectDirectory)
@@ -43,6 +51,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         {
             DirectoryFingerprint before = ComputeFingerprint(key);
             ArchitectureProjectSourceSnapshot snapshot;
+            IReadOnlyList<ContentStamp>? digests = null;
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
@@ -53,14 +62,33 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
                 }
                 else
                 {
-                    snapshot = BuildDirectory(before).Snapshot;
+                    snapshot = BuildDirectory(before, out digests);
+                }
+            }
+
+            // Publish only after the snapshot has been validated. Publishing first would allow a
+            // concurrent project to reuse content built from a different version (an ABA race).
+            if (!ComputeFingerprint(key).Equals(before)) continue;
+            // ABA content verification matters only when more than one project can reuse this
+            // snapshot. Distinct-root discovery keeps its original single-read cost.
+            if (_sharedDirectories?.Contains(key) == true
+                && digests is not null
+                && !ContentIsUnchanged(digests))
+            {
+                continue;
+            }
+
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (!_directories.TryGetValue(key, out DirectoryInventory? published)
+                    || !published.Fingerprint.Equals(before))
+                {
                     _directories[key] = new DirectoryInventory(before, snapshot);
                 }
             }
 
-            // Re-validate after the sources were read and parsed. If anything changed in between,
-            // neither the friend facts nor the latest write time can be trusted for this project.
-            if (ComputeFingerprint(key).Equals(before)) return snapshot;
+            return snapshot;
         }
 
         throw new IOException(
@@ -77,24 +105,54 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         }
     }
 
-    private DirectoryInventory BuildDirectory(DirectoryFingerprint fingerprint)
+    private ArchitectureProjectSourceSnapshot BuildDirectory(
+        DirectoryFingerprint fingerprint, out IReadOnlyList<ContentStamp> digests)
     {
         _benchmarkWorkObserver?.RecordFriendAssemblySourceDirectoryEnumerated();
         var friendAssemblies = new List<ArchitectureDiscoveredFriendAssembly>();
+        var checksums = new List<ContentStamp>(fingerprint.Files.Count);
         foreach (FileStamp file in fingerprint.Files)
         {
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileEnumerated();
             string sourceText = ReadSourceText(file.Path);
+            checksums.Add(new ContentStamp(file.Path, Checksum(sourceText)));
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileParse();
             friendAssemblies.AddRange(
                 ArchitectureProjectFileParser.ParseSourceFriendAssembliesFromText(file.Path, sourceText));
         }
 
+        digests = checksums;
         DateTime? latestWriteTimeUtc = fingerprint.Files.Count == 0
             ? null
             : fingerprint.Files.Max(file => file.Version.WriteTimeUtc);
-        return new DirectoryInventory(
-            fingerprint, new ArchitectureProjectSourceSnapshot(friendAssemblies, latestWriteTimeUtc));
+        return new ArchitectureProjectSourceSnapshot(friendAssemblies, latestWriteTimeUtc);
+    }
+
+    // Content check catches an A -> B -> A sequence where the version is restored but the parsed
+    // facts came from B. It runs once per newly built directory snapshot, not per project.
+    private bool ContentIsUnchanged(IReadOnlyList<ContentStamp> digests)
+    {
+        foreach (ContentStamp stamp in digests)
+        {
+            // Bypass a compatible text cache so this check observes the file, not the snapshot.
+            // Without a cache the file-system seam itself is authoritative and observable.
+            bool bypassCache = _sourceTextCache is not null
+                               && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem);
+            string currentText = bypassCache && File.Exists(stamp.Path)
+                ? File.ReadAllText(stamp.Path)
+                : _fileSystem.ReadAllText(stamp.Path);
+            if (!string.Equals(stamp.Checksum, Checksum(currentText), StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string Checksum(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 
     private DirectoryFingerprint ComputeFingerprint(string directory)
@@ -125,6 +183,8 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     }
 
     private sealed record FileStamp(string Path, ArchitectureSourceFileVersion Version);
+
+    private sealed record ContentStamp(string Path, string Checksum);
 
     private sealed class DirectoryFingerprint(IReadOnlyList<FileStamp> files) : IEquatable<DirectoryFingerprint>
     {

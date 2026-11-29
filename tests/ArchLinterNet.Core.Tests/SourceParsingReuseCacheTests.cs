@@ -214,7 +214,7 @@ public sealed partial class SourceParsingReuseTests
     {
         protected abstract IArchitectureFileSystem Inner { get; }
 
-        public ArchitectureSourceFileVersion GetVersion(string path)
+        public virtual ArchitectureSourceFileVersion GetVersion(string path)
         {
             if (Inner is IArchitectureSourceFileVersionProvider provider)
             {
@@ -254,7 +254,7 @@ public sealed partial class SourceParsingReuseTests
             return Inner.EnumerateDirectories(path, searchPattern, searchOption);
         }
 
-        public DateTime GetLastWriteTimeUtc(string path)
+        public virtual DateTime GetLastWriteTimeUtc(string path)
         {
             return Inner.GetLastWriteTimeUtc(path);
         }

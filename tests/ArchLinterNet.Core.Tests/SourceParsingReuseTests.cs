@@ -434,6 +434,7 @@ public sealed partial class SourceParsingReuseTests
             DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
             File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(Path.Combine(root, "Other.csproj"), ProjectFile("Other"));
             File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
             File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
 
@@ -448,6 +449,37 @@ public sealed partial class SourceParsingReuseTests
 
             Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),
                 Is.EqualTo(["New.Longer.Friend"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public void AbaVersionDuringInventory_IsRejectedByContentVerification()
+    {
+        string root = Path.Combine(_repositoryRoot, "aba-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
+            File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(Path.Combine(root, "Other.csproj"), ProjectFile("Other"));
+            File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
+            File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
+
+            AbaFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real, assemblyInfo, FriendSource("New.Friend"), stableVersion);
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("Sample.csproj", "Other.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+            Assert.That(discovery.DiscoveredProjects.SelectMany(project => project.FriendAssemblies)
+                    .Select(friend => friend.AssemblyName),
+                Is.EqualTo(["Old.Friend", "Old.Friend"]),
+                "A snapshot built from version B must not be published under a restored version A.");
         }
         finally
         {
@@ -583,6 +615,38 @@ public sealed partial class SourceParsingReuseTests
             }
 
             return base.ReadAllText(path);
+        }
+    }
+
+    private sealed class AbaFileSystem(IArchitectureFileSystem inner, string sourcePath, string versionB, DateTime preservedVersion)
+        : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private int _stage;
+
+        public override string ReadAllText(string path)
+        {
+            if (_stage == 0 && string.Equals(path, sourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                _stage = 1;
+                File.WriteAllText(sourcePath, versionB);
+                File.SetLastWriteTimeUtc(sourcePath, preservedVersion);
+            }
+
+            return base.ReadAllText(path);
+        }
+
+        public override ArchitectureSourceFileVersion GetVersion(string path)
+        {
+            if (_stage == 1 && string.Equals(path, sourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                _stage = 2;
+                File.WriteAllText(sourcePath, FriendSource("Old.Friend"));
+                File.SetLastWriteTimeUtc(sourcePath, preservedVersion);
+            }
+
+            return base.GetVersion(path);
         }
     }
 }

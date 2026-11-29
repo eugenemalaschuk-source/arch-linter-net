@@ -109,10 +109,10 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
             }
 
             benchmarkWorkObserver?.RecordSourceTextCacheMiss();
-            ArchitectureSourceFileVersion versionBefore = ArchitectureSourceFileVersion.Read(_fileSystem, key);
+            var versionBefore = ArchitectureSourceFileVersion.Read(_fileSystem, key);
             string text = _fileSystem.ReadAllText(key);
             onRead?.Invoke();
-            ArchitectureSourceFileVersion versionAfter = ArchitectureSourceFileVersion.Read(_fileSystem, key);
+            var versionAfter = ArchitectureSourceFileVersion.Read(_fileSystem, key);
 
             // A write that lands during ReadAllText makes the bytes and the timestamp disagree.
             // Serve the caller's text but never publish it as a reusable snapshot.
