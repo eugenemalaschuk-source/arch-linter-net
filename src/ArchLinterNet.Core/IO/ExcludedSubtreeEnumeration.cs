@@ -8,9 +8,16 @@ namespace ArchLinterNet.Core.IO;
 // subtree. Exclusion knowledge stays with each caller: the helper only asks the supplied predicate
 // and never broadens, merges or replaces any caller's policy.
 //
-// Traversal order matches the platform enumerator used by the original call sites: files in a
-// directory are yielded first, then each child subtree in enumeration order. Hidden/system entries
-// and reparse points are governed by the options supplied by the caller, exactly as before.
+// The platform recursive enumerator is breadth-first: files in a directory, then files in each
+// child directory in enumeration order, then grandchildren. This helper preserves that order,
+// which matters when a caller stops early on an input budget. Hidden/system entries and reparse
+// points remain governed by the options supplied by each caller.
+//
+// Contract exception (accepted for #1133): a directory rejected by the caller's rule is never
+// opened, so an access failure inside an excluded subtree no longer surfaces. Directories that
+// are still in scope keep the original error behavior: a vanished child directory is skipped as
+// the platform enumerator does, while other access errors (for example UnauthorizedAccessException)
+// propagate.
 internal static class ExcludedSubtreeEnumeration
 {
     // EnumerationOptions equivalent of Directory.EnumerateFiles(..., SearchOption.AllDirectories):
@@ -86,35 +93,71 @@ internal static class ExcludedSubtreeEnumeration
         Action<string>? onDirectoryVisited,
         Action<string>? onFileVisited)
     {
-        Stack<string> pending = new();
-        pending.Push(root);
+        Queue<string> pending = new();
+        pending.Enqueue(root);
 
         while (pending.Count > 0)
         {
-            string directory = pending.Pop();
+            string directory = pending.Dequeue();
             onDirectoryVisited?.Invoke(directory);
 
-            foreach (string file in enumerateFiles(directory))
+            foreach (string file in IgnoreDirectoryGone(enumerateFiles, directory))
             {
                 onFileVisited?.Invoke(file);
                 yield return file;
             }
 
-            List<string> children = new();
-            foreach (string child in enumerateDirectories(directory))
+            foreach (string child in IgnoreDirectoryGone(enumerateDirectories, directory))
             {
                 // The caller's rule is evaluated exactly once, at the directory entry boundary.
-                // A rejected directory is neither enumerated nor recursed into, so a deep excluded
+                // A rejected directory is neither enumerated nor queued, so a deep excluded
                 // subtree costs one predicate call instead of one visit per contained file.
                 if (!isSubtreeExcluded(child))
                 {
-                    children.Add(child);
+                    pending.Enqueue(child);
                 }
             }
+        }
+    }
 
-            for (int index = children.Count - 1; index >= 0; index--)
+    // The platform recursive enumerator ignores a child directory that disappears between being
+    // discovered and being opened. Opening each directory as its own root would otherwise throw
+    // DirectoryNotFoundException. Only that condition is suppressed; other access errors keep
+    // their original behavior.
+    private static IEnumerable<string> IgnoreDirectoryGone(
+        Func<string, IEnumerable<string>> enumerate,
+        string directory)
+    {
+        IEnumerator<string> enumerator;
+        try
+        {
+            enumerator = enumerate(directory).GetEnumerator();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            yield break;
+        }
+
+        using (enumerator)
+        {
+            while (true)
             {
-                pending.Push(children[index]);
+                string current;
+                try
+                {
+                    if (!enumerator.MoveNext())
+                    {
+                        yield break;
+                    }
+
+                    current = enumerator.Current;
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    yield break;
+                }
+
+                yield return current;
             }
         }
     }
