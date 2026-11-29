@@ -1,5 +1,6 @@
 using System.Reflection;
 using ArchLinterNet.Core.Discovery;
+using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
@@ -126,6 +127,11 @@ public sealed class ArchitectureAnalysisContext : IDisposable
     // Set only by the internal benchmark entry point. The observer is invocation-owned and passed
     // down explicitly to the exact Core operations under measurement.
     internal BenchmarkWorkObserver? BenchmarkWorkObserver { get; init; }
+
+    // One run's bounded source-text snapshot. Discovery, declared-type facts and method-body
+    // preparation share it so equivalent reads happen once; the owning setup service registers it
+    // as a run-scoped resource, so it is released when this context is disposed.
+    internal ArchitectureSourceTextCache? SourceTextCache { get; init; }
 
     internal void RecordConsumedInputPaths(IEnumerable<string> paths)
     {

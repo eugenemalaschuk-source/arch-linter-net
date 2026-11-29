@@ -21,7 +21,8 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
     internal static DiscoveredProjectFile Parse(
         string projectPath,
         IArchitectureFileSystem? fileSystem,
-        BenchmarkWorkObserver? benchmarkWorkObserver)
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureProjectSourceInventory? sourceInventory = null)
     {
         fileSystem ??= ArchitectureFileSystem.Real;
         benchmarkWorkObserver?.RecordProjectFileParse();
@@ -39,7 +40,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
         Dictionary<string, ArchitectureDiscoveredProjectProperty> properties =
             ParseProperties(document, projectPath, fileSystem);
         List<ArchitectureDiscoveredFriendAssembly> friendAssemblies =
-            ParseFriendAssemblies(document, projectPath, fileSystem);
+            ParseFriendAssemblies(document, projectPath, fileSystem, sourceInventory);
         List<ArchitectureDiscoveredProjectReference> projectReferences = ParseProjectReferences(document, projectPath);
 
         return new DiscoveredProjectFile(
@@ -150,7 +151,10 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
     }
 
     private static List<ArchitectureDiscoveredFriendAssembly> ParseFriendAssemblies(
-        XDocument document, string projectPath, IArchitectureFileSystem fileSystem)
+        XDocument document,
+        string projectPath,
+        IArchitectureFileSystem fileSystem,
+        ArchitectureProjectSourceInventory? sourceInventory)
     {
         string sourcePath = Path.GetFullPath(projectPath);
         IEnumerable<ArchitectureDiscoveredFriendAssembly> projectFileDeclarations = document
@@ -159,8 +163,13 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => new ArchitectureDiscoveredFriendAssembly(value!.Trim(), sourcePath));
 
+        string projectDirectory = Path.GetDirectoryName(sourcePath) ?? string.Empty;
+        IEnumerable<ArchitectureDiscoveredFriendAssembly> sourceDeclarations = sourceInventory is not null
+            ? sourceInventory.GetFriendAssemblies(projectDirectory)
+            : ParseSourceFriendAssemblies(projectDirectory, fileSystem);
+
         return projectFileDeclarations
-            .Concat(ParseSourceFriendAssemblies(projectPath, fileSystem))
+            .Concat(sourceDeclarations)
             .GroupBy(entry => entry.AssemblyName, StringComparer.Ordinal)
             .Select(group => group.OrderBy(entry => entry.SourcePath, StringComparer.OrdinalIgnoreCase).First())
             .OrderBy(entry => entry.AssemblyName, StringComparer.Ordinal)
@@ -168,9 +177,8 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
     }
 
     private static IEnumerable<ArchitectureDiscoveredFriendAssembly> ParseSourceFriendAssemblies(
-        string projectPath, IArchitectureFileSystem fileSystem)
+        string projectDirectory, IArchitectureFileSystem fileSystem)
     {
-        string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? string.Empty;
         if (!fileSystem.DirectoryExists(projectDirectory)) yield break;
 
         foreach (string file in fileSystem.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
@@ -178,17 +186,31 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
                      .OrderBy(file => file, StringComparer.OrdinalIgnoreCase))
         {
             string sourceText = fileSystem.ReadAllText(file);
-            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceText);
-            CompilationUnitSyntax root = syntaxTree.GetCompilationUnitRoot();
-
-            foreach (string assemblyName in CollectFriendAssembliesFromAttributes(root.AttributeLists).OfType<string>())
-                yield return new ArchitectureDiscoveredFriendAssembly(assemblyName, Path.GetFullPath(file));
-
-            foreach (MemberDeclarationSyntax member in root.Members)
-                foreach (string assemblyName in CollectFriendAssembliesFromAttributes(member.AttributeLists)
-                             .OfType<string>())
-                    yield return new ArchitectureDiscoveredFriendAssembly(assemblyName, Path.GetFullPath(file));
+            foreach (ArchitectureDiscoveredFriendAssembly friendAssembly in
+                ParseSourceFriendAssembliesFromText(file, sourceText))
+            {
+                yield return friendAssembly;
+            }
         }
+    }
+
+    // Shared by the direct path and the per-discovery source inventory. Parsing uses default
+    // options on purpose: friend-assembly discovery is metadata-only and must not inherit a
+    // condition set's preprocessor symbols.
+    internal static IEnumerable<ArchitectureDiscoveredFriendAssembly> ParseSourceFriendAssembliesFromText(
+        string filePath, string sourceText)
+    {
+        string fullPath = Path.GetFullPath(filePath);
+        SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceText);
+        CompilationUnitSyntax root = syntaxTree.GetCompilationUnitRoot();
+
+        foreach (string assemblyName in CollectFriendAssembliesFromAttributes(root.AttributeLists).OfType<string>())
+            yield return new ArchitectureDiscoveredFriendAssembly(assemblyName, fullPath);
+
+        foreach (MemberDeclarationSyntax member in root.Members)
+            foreach (string assemblyName in CollectFriendAssembliesFromAttributes(member.AttributeLists)
+                         .OfType<string>())
+                yield return new ArchitectureDiscoveredFriendAssembly(assemblyName, fullPath);
     }
 
     private static IEnumerable<string?> CollectFriendAssembliesFromAttributes(
@@ -267,7 +289,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
         }
     }
 
-    private static bool IsUnderBuildOutputDirectory(string projectDirectory, string filePath)
+    internal static bool IsUnderBuildOutputDirectory(string projectDirectory, string filePath)
     {
         string relativePath = Path.GetRelativePath(projectDirectory, filePath);
         string[] segments = relativePath.Split(_pathSeparators);

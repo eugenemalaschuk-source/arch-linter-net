@@ -6,6 +6,7 @@ using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Discovery.Abstractions;
 using ArchLinterNet.Core.Execution.Abstractions;
 using ArchLinterNet.Core.Execution.Results;
+using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.Profiling;
 using ArchLinterNet.Core.Reporting;
 using ArchLinterNet.Core.Resolution;
@@ -133,8 +134,17 @@ public sealed class ArchitectureRunnerSetupService(
         // no-assembly semantics so --ensure-built does not manufacture a build graph for them.
         bool resolveAssemblyOutputs = document.Analysis.TargetAssemblies.Count > 0
             || usesGraphDrivenAssemblySelection;
-        ProjectDiscoveryResult discovery = projectDiscoveryService.ResolveAndApply(
-            document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
+        ProjectDiscoveryResult discovery;
+        using (ArchitectureSourceTextCache sourceTextCache = new())
+        {
+            discovery = projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService
+                ? discoveryService.ResolveAndApply(
+                    document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver: null,
+                    sourceTextCache, cancellationToken)
+                : projectDiscoveryService.ResolveAndApply(
+                    document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
+        }
+
         ArchitectureSourceSetExpander.BindProjectSets(document, discovery);
 
         IReadOnlyList<string> targetNames = document.Analysis.TargetAssemblies
@@ -194,21 +204,34 @@ public sealed class ArchitectureRunnerSetupService(
 
         VerifyPreparedArtifacts(preparation, cancellationToken);
 
-        ResolutionResult resolution;
-        using (timing?.Measure("assembly_resolution", indent: 1))
+        ArchitectureSourceTextCache sourceTextCache = new();
+        try
         {
-            resolution = assemblyResolutionService.ResolvePostBuild(
-                document, preparation.RepositoryRoot, preparation.ProjectDiscovery,
-                preparation.ResolveAssemblyOutputs, mode, selectedContractIds,
-                preparation.CapturedArtifactContentDigests, cancellationToken);
-        }
+            ResolutionResult resolution;
+            using (timing?.Measure("assembly_resolution", indent: 1))
+            {
+                resolution = assemblyResolutionService.ResolvePostBuild(
+                    document, preparation.RepositoryRoot, preparation.ProjectDiscovery,
+                    preparation.ResolveAssemblyOutputs, mode, selectedContractIds,
+                    preparation.CapturedArtifactContentDigests, cancellationToken);
+            }
 
-        ArchitectureAnalysisContext context = CreateAnalysisContext(
-            preparation.RepositoryRoot, resolution, preparation.ProjectDiscovery,
-            maxParallelism, timing, benchmarkWorkObserver: null, cancellationToken: cancellationToken);
-        ArchitectureContractRunner runner = CreateRunner(
-            context, document, selectedContractIds, enableUnmatchedIgnoreTracking, preparation.PreprocessorSymbols);
-        return new ArchitectureRunnerSetup(preparation.RepositoryRoot, runner) { AssemblyLoads = resolution.AssemblyLoads };
+            ArchitectureAnalysisContext context = CreateAnalysisContext(
+                preparation.RepositoryRoot, resolution, preparation.ProjectDiscovery,
+                maxParallelism, timing, benchmarkWorkObserver: null, sourceTextCache,
+                cancellationToken: cancellationToken);
+            ArchitectureContractRunner runner = CreateRunner(
+                context, document, selectedContractIds, enableUnmatchedIgnoreTracking, preparation.PreprocessorSymbols);
+            return new ArchitectureRunnerSetup(preparation.RepositoryRoot, runner)
+            {
+                AssemblyLoads = resolution.AssemblyLoads
+            };
+        }
+        catch
+        {
+            sourceTextCache.Dispose();
+            throw;
+        }
     }
 
     private ArchitectureRunnerSetup BuildRunnerCore(
@@ -237,42 +260,56 @@ public sealed class ArchitectureRunnerSetupService(
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        using (timing?.Measure("assembly_resolution", indent: 1))
+        ArchitectureSourceTextCache sourceTextCache = new();
+        try
         {
-            bool resolveAssemblyOutputs = string.Equals(mode, PublicApiResolutionMode, StringComparison.Ordinal)
-                || string.Equals(mode, PreparedCandidateResolutionMode, StringComparison.Ordinal)
-                || ShouldResolveAssemblyOutputs(document, mode, selectedContractIds);
-            if (loadPostBuildArtifacts)
+            using (timing?.Measure("assembly_resolution", indent: 1))
             {
-                // Explicit target_assemblies normally keep discovery from probing project output.
-                // After ensure-built, however, the freshly built project outputs are authoritative
-                // for this snapshot and must be available to the isolated resolver below.
-                resolveAssemblyOutputs = true;
+                bool resolveAssemblyOutputs = string.Equals(mode, PublicApiResolutionMode, StringComparison.Ordinal)
+                    || string.Equals(mode, PreparedCandidateResolutionMode, StringComparison.Ordinal)
+                    || ShouldResolveAssemblyOutputs(document, mode, selectedContractIds);
+                if (loadPostBuildArtifacts)
+                {
+                    // Explicit target_assemblies normally keep discovery from probing project output.
+                    // After ensure-built, however, the freshly built project outputs are authoritative
+                    // for this snapshot and must be available to the isolated resolver below.
+                    resolveAssemblyOutputs = true;
+                }
+
+                ProjectDiscoveryResult discovery =
+                    projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService
+                        ? discoveryService.ResolveAndApply(document, repositoryRoot, resolveAssemblyOutputs,
+                            benchmarkWorkObserver, sourceTextCache, cancellationToken)
+                        : projectDiscoveryService.ResolveAndApply(
+                            document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
+                ArchitectureSourceSetExpander.BindProjectSets(document, discovery);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                ResolutionResult resolution = loadPostBuildArtifacts
+                    ? assemblyResolutionService.ResolvePostBuild(
+                        document, repositoryRoot, discovery, resolveAssemblyOutputs, mode, selectedContractIds,
+                        cancellationToken: cancellationToken)
+                    : assemblyResolutionService.Resolve(
+                        document, repositoryRoot, discovery, resolveAssemblyOutputs, mode, selectedContractIds,
+                        cancellationToken);
+
+                ArchitectureAnalysisContext context = CreateAnalysisContext(
+                    repositoryRoot, resolution, discovery, maxParallelism, timing, benchmarkWorkObserver,
+                    sourceTextCache, cancellationToken);
+                ArchitectureContractRunner runner = CreateRunner(
+                    context, document, selectedContractIds, enableUnmatchedIgnoreTracking, symbols);
+
+                return new ArchitectureRunnerSetup(repositoryRoot, runner)
+                {
+                    AssemblyLoads = resolution.AssemblyLoads
+                };
             }
-            ProjectDiscoveryResult discovery = benchmarkWorkObserver is not null
-                && projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService
-                ? discoveryService.ResolveAndApply(document, repositoryRoot, resolveAssemblyOutputs,
-                    benchmarkWorkObserver, cancellationToken)
-                : projectDiscoveryService.ResolveAndApply(document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
-            ArchitectureSourceSetExpander.BindProjectSets(document, discovery);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            ResolutionResult resolution = loadPostBuildArtifacts
-                ? assemblyResolutionService.ResolvePostBuild(
-                    document, repositoryRoot, discovery, resolveAssemblyOutputs, mode, selectedContractIds,
-                    cancellationToken: cancellationToken)
-                : assemblyResolutionService.Resolve(
-                    document, repositoryRoot, discovery, resolveAssemblyOutputs, mode, selectedContractIds,
-                    cancellationToken);
-
-            ArchitectureAnalysisContext context = CreateAnalysisContext(
-                repositoryRoot, resolution, discovery, maxParallelism, timing, benchmarkWorkObserver,
-                cancellationToken);
-            ArchitectureContractRunner runner = CreateRunner(
-                context, document, selectedContractIds, enableUnmatchedIgnoreTracking, symbols);
-
-            return new ArchitectureRunnerSetup(repositoryRoot, runner) { AssemblyLoads = resolution.AssemblyLoads };
+        }
+        catch
+        {
+            sourceTextCache.Dispose();
+            throw;
         }
     }
 
@@ -359,12 +396,13 @@ public sealed class ArchitectureRunnerSetupService(
         int? maxParallelism,
         ValidationTiming? timing,
         BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureSourceTextCache sourceTextCache,
         CancellationToken cancellationToken)
     {
         ProjectDiscoveryResult? attemptedDiscovery = ReferenceEquals(discovery, ProjectDiscoveryResult.Empty)
             ? null
             : discovery;
-        return new ArchitectureAnalysisContext(repositoryRoot, resolution.ResolvedAssemblies,
+        ArchitectureAnalysisContext context = new(repositoryRoot, resolution.ResolvedAssemblies,
             resolution.MissingAssemblyNames, resolution.AssemblyProbingPaths, discovery.Diagnostics, attemptedDiscovery,
             resolution.IsolatedLoadScope, resolution.SelectedAssemblyArtifactPaths)
         {
@@ -373,7 +411,10 @@ public sealed class ArchitectureRunnerSetupService(
             MaxParallelism = MaxParallelismResolver.Resolve(maxParallelism),
             Timing = timing,
             BenchmarkWorkObserver = benchmarkWorkObserver,
+            SourceTextCache = sourceTextCache,
         };
+        context.RegisterRunScopedResource(sourceTextCache);
+        return context;
     }
 
     private static ArchitectureContractRunner CreateRunner(
