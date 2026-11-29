@@ -5,6 +5,7 @@ using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Execution;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
+using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
 using ArchLinterNet.Core.Resolution;
 using Microsoft.CodeAnalysis.CSharp;
@@ -274,26 +275,26 @@ public sealed class SourceParsingReuseBenchmarkHarness
                 {
                     ArchitectureAnalysisSession baselineSession = new(baselineContext, document, null, false, null);
                     int baselineFactCount = baselineSession.SourceFileFactIndex.AllFacts.Count;
-                    var cachedDeclarations = session.SourceFileFactIndex.SourceDeclarations
-                        .Select(declaration => (
+                    DeclarationSnapshot[] cachedDeclarations = session.SourceFileFactIndex.SourceDeclarations
+                        .Select(declaration => new DeclarationSnapshot(
                             declaration.AssemblyName,
                             declaration.FullTypeName,
                             declaration.TypeKind,
                             declaration.IsPartial,
                             declaration.IsAbstract,
-                            SourcePath: declaration.SourceFilePath.Replace('\\', '/'),
+                            declaration.SourceFilePath.Replace('\\', '/'),
                             declaration.SourceLine))
                         .OrderBy(item => item.FullTypeName)
                         .ThenBy(item => item.SourcePath)
                         .ToArray();
-                    var baselineDeclarations = baselineSession.SourceFileFactIndex.SourceDeclarations
-                        .Select(declaration => (
+                    DeclarationSnapshot[] baselineDeclarations = baselineSession.SourceFileFactIndex.SourceDeclarations
+                        .Select(declaration => new DeclarationSnapshot(
                             declaration.AssemblyName,
                             declaration.FullTypeName,
                             declaration.TypeKind,
                             declaration.IsPartial,
                             declaration.IsAbstract,
-                            SourcePath: declaration.SourceFilePath.Replace('\\', '/'),
+                            declaration.SourceFilePath.Replace('\\', '/'),
                             declaration.SourceLine))
                         .OrderBy(item => item.FullTypeName)
                         .ThenBy(item => item.SourcePath)
@@ -585,6 +586,15 @@ public sealed class SourceParsingReuseBenchmarkHarness
     }
 
     private sealed record Shape(string Name, int Directories, int ProjectsPerDirectory, int SourceFilesPerDirectory);
+
+    private sealed record DeclarationSnapshot(
+        string AssemblyName,
+        string FullTypeName,
+        ArchitectureTypeKind TypeKind,
+        bool IsPartial,
+        bool IsAbstract,
+        string SourcePath,
+        int SourceLine);
 
     private sealed record Sample(
         decimal WallMilliseconds,
