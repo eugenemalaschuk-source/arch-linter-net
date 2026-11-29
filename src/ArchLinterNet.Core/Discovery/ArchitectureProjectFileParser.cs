@@ -164,9 +164,9 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
             .Select(value => new ArchitectureDiscoveredFriendAssembly(value!.Trim(), sourcePath));
 
         string projectDirectory = Path.GetDirectoryName(sourcePath) ?? string.Empty;
-        IEnumerable<ArchitectureDiscoveredFriendAssembly> sourceDeclarations = sourceInventory is not null
-            ? sourceInventory.GetFriendAssemblies(projectDirectory)
-            : ParseSourceFriendAssemblies(projectDirectory, fileSystem);
+        IEnumerable<ArchitectureDiscoveredFriendAssembly> sourceDeclarations =
+            sourceInventory?.GetFriendAssemblies(projectDirectory)
+            ?? ParseSourceFriendAssemblies(projectDirectory, fileSystem);
 
         return projectFileDeclarations
             .Concat(sourceDeclarations)

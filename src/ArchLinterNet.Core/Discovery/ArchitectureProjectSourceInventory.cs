@@ -13,8 +13,12 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     private readonly IArchitectureFileSystem _fileSystem;
     private readonly ArchitectureSourceTextCache? _sourceTextCache;
     private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
-    private readonly Dictionary<string, Lazy<DirectoryInventory>> _directories =
-        new(StringComparer.OrdinalIgnoreCase);
+    // Path identity must follow the host file system. On case-sensitive systems Domain and domain
+    // are different directories; merging them would mix friend facts and write times.
+    private static readonly StringComparer _directoryComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private readonly Dictionary<string, Lazy<DirectoryInventory>> _directories = new(_directoryComparer);
     private readonly Lock _gate = new();
     private bool _disposed;
 
@@ -76,7 +80,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         }
 
         _benchmarkWorkObserver?.RecordFriendAssemblySourceDirectoryEnumerated();
-        List<string> files = _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+        var files = _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
             .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
             .ToList();

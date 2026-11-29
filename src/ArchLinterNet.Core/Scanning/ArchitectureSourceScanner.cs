@@ -239,28 +239,31 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
 
     private static bool TextContainsNamespace(string sourceText, ArchitectureLayer layer)
     {
-        int index = 0;
-        while (index < sourceText.Length)
+        using StringReader reader = new(sourceText);
+        return LinesContainNamespace(ReadLines(reader), layer);
+    }
+
+    private static IEnumerable<string> ReadLines(TextReader reader)
+    {
+        while (reader.ReadLine() is { } line)
         {
-            int lineEnd = sourceText.IndexOf('\n', index);
-            if (lineEnd < 0) lineEnd = sourceText.Length;
+            yield return line;
+        }
+    }
 
-            ReadOnlySpan<char> line = sourceText.AsSpan(index, lineEnd - index).Trim();
-            index = lineEnd + 1;
-            if (!line.StartsWith("namespace ", StringComparison.Ordinal)) continue;
+    // Both the file-system path and the shared-text path use this exact line rule. StringReader
+    // and StreamReader recognise the same LF/CRLF/CR terminators, so caching text cannot change
+    // which files are considered part of a namespace layer.
+    private static bool LinesContainNamespace(IEnumerable<string> lines, ArchitectureLayer layer)
+    {
+        foreach (string line in lines)
+        {
+            string trimmed = line.Trim();
 
-            ReadOnlySpan<char> remainder = line[10..].TrimStart();
-            int terminator = 0;
-            while (terminator < remainder.Length
-                   && !char.IsWhiteSpace(remainder[terminator])
-                   && remainder[terminator] != '{'
-                   && remainder[terminator] != ';')
-            {
-                terminator++;
-            }
+            if (!trimmed.StartsWith("namespace ", StringComparison.Ordinal)) continue;
 
-            ReadOnlySpan<char> declared = remainder[..terminator];
-            if (ArchitectureLayerResolver.MatchesNamespace(layer, declared.ToString())) return true;
+            string declared = trimmed[10..].TrimEnd('{', ' ', '\t', ';');
+            if (ArchitectureLayerResolver.MatchesNamespace(layer, declared)) return true;
         }
 
         return false;
@@ -370,22 +373,12 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
     {
         try
         {
-            foreach (string line in fileSystem.ReadLines(filePath))
-            {
-                string trimmed = line.Trim();
-
-                if (!trimmed.StartsWith("namespace ", StringComparison.Ordinal)) continue;
-
-                string declared = trimmed[10..].TrimEnd('{', ' ', '\t', ';');
-                if (ArchitectureLayerResolver.MatchesNamespace(layer, declared)) return true;
-            }
+            return LinesContainNamespace(fileSystem.ReadLines(filePath), layer);
         }
         catch (IOException)
         {
             return false;
         }
-
-        return false;
     }
 
     private static bool ContainsNamespace(CompilationUnitSyntax root, ArchitectureLayer layer)

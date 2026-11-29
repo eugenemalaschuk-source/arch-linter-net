@@ -79,7 +79,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
             {
                 File.WriteAllText(
                     Path.Combine(root, $"Type{index:00}.cs"),
-                    $"namespace Sample.Space; internal sealed class Type{index:00} {{ }}");
+                    $"namespace Sample.Space;\n\ninternal sealed class Type{index:00} {{ }}");
             }
 
             ArchitectureContractDocument document = new()
@@ -101,8 +101,10 @@ public sealed class SourceParsingReuseBenchmarkHarness
             try
             {
                 long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+                long peakHeap = GC.GetTotalMemory(forceFullCollection: false);
                 ArchitectureAnalysisSession session = new(context, document, null, false, null);
                 _ = session.SourceFileFactIndex.AllFacts;
+                peakHeap = Math.Max(peakHeap, GC.GetTotalMemory(forceFullCollection: false));
                 session.MethodBodyPreparationCache.Prepare(
                     root,
                     new ArchitectureLayer { Namespace = "Sample.Space" },
@@ -112,6 +114,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
                     buildConfiguration: "Debug",
                     CancellationToken.None,
                     observer);
+                peakHeap = Math.Max(peakHeap, GC.GetTotalMemory(forceFullCollection: false));
                 long allocated = Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore);
 
                 TestContext.Out.WriteLine(
@@ -122,7 +125,8 @@ public sealed class SourceParsingReuseBenchmarkHarness
                     $"method_body_reads={observer.MethodBodySourceFileReads}; " +
                     $"method_body_parses={observer.MethodBodySyntaxTreeParseCalls}; " +
                     $"cache_hits={observer.SourceTextCacheHits}; cache_misses={observer.SourceTextCacheMisses}; " +
-                    $"retained_chars={cache.RetainedCharacters}; allocated_bytes={allocated}");
+                    $"retained_chars={cache.RetainedCharacters}; retained_entries={cache.RetainedEntries}; " +
+                    $"peak_managed_heap_bytes={peakHeap}; allocated_bytes={allocated}");
             }
             finally
             {
@@ -133,6 +137,34 @@ public sealed class SourceParsingReuseBenchmarkHarness
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    // FIFO eviction under a budget smaller than the repository: correctness is unchanged, only
+    // reuse is lost. The counters make that trade-off explicit.
+    [Test]
+    [CancelAfter(300_000)]
+    public void MeasureOverBudgetCache()
+    {
+        using SourcePreparationFixture fixture = SourcePreparationFixture.Create(
+            new Shape("over-budget", Directories: 1, ProjectsPerDirectory: 1, SourceFilesPerDirectory: 200));
+        BenchmarkWorkObserver observer = new();
+        using ArchitectureSourceTextCache cache = new(maxRetainedCharacters: 2048, maxEntries: 4);
+
+        new ArchitectureProjectDiscoveryService().ResolveAndApply(
+            fixture.CreateDocument(), fixture.RepositoryRoot, resolveAssemblyOutputs: true,
+            observer, cache, CancellationToken.None);
+        long discoveryReads = observer.FriendAssemblySourceFileReads;
+
+        foreach (string file in Directory.EnumerateFiles(fixture.RepositoryRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            cache.GetOrRead(file, observer);
+        }
+
+        TestContext.Out.WriteLine(
+            $"shape=over-budget-cache; files=201; discovery_reads={discoveryReads}; " +
+            $"cache_hits={observer.SourceTextCacheHits}; cache_misses={observer.SourceTextCacheMisses}; " +
+            $"retained_chars={cache.RetainedCharacters}; retained_entries={cache.RetainedEntries}; " +
+            $"budget_chars=2048; budget_entries=4");
     }
 
     // Evidence for the rejected alternative: retaining every syntax tree for the whole run costs

@@ -134,56 +134,65 @@ public sealed class ArchitectureRunnerSetupService(
         // no-assembly semantics so --ensure-built does not manufacture a build graph for them.
         bool resolveAssemblyOutputs = document.Analysis.TargetAssemblies.Count > 0
             || usesGraphDrivenAssemblySelection;
-        ProjectDiscoveryResult discovery;
-        using (ArchitectureSourceTextCache sourceTextCache = new())
+        ArchitectureSourceTextCache sourceTextCache = new();
+        try
         {
-            discovery = projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService
-                ? discoveryService.ResolveAndApply(
-                    document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver: null,
-                    sourceTextCache, cancellationToken)
-                : projectDiscoveryService.ResolveAndApply(
-                    document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
-        }
+            ProjectDiscoveryResult discovery =
+                projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService
+                    ? discoveryService.ResolveAndApply(
+                        document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver: null,
+                        sourceTextCache, cancellationToken)
+                    : projectDiscoveryService.ResolveAndApply(
+                        document, repositoryRoot, resolveAssemblyOutputs, cancellationToken);
 
-        ArchitectureSourceSetExpander.BindProjectSets(document, discovery);
+            ArchitectureSourceSetExpander.BindProjectSets(document, discovery);
 
-        IReadOnlyList<string> targetNames = document.Analysis.TargetAssemblies
-            .Where(static name => !string.IsNullOrWhiteSpace(name))
-            .Select(static name => name.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        List<string> selectedPaths = new();
-        List<string> missing = new();
-        foreach (string name in targetNames)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (discovery.ResolvedAssemblyPaths.TryGetValue(name, out string? path) && File.Exists(path))
+            IReadOnlyList<string> targetNames = document.Analysis.TargetAssemblies
+                .Where(static name => !string.IsNullOrWhiteSpace(name))
+                .Select(static name => name.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            List<string> selectedPaths = new();
+            List<string> missing = new();
+            foreach (string name in targetNames)
             {
-                selectedPaths.Add(Path.GetFullPath(path));
+                cancellationToken.ThrowIfCancellationRequested();
+                if (discovery.ResolvedAssemblyPaths.TryGetValue(name, out string? path) && File.Exists(path))
+                {
+                    selectedPaths.Add(Path.GetFullPath(path));
+                }
+                else
+                {
+                    // An ambient/default-context match would require CLR loading and is not valid
+                    // cache authorization evidence. Treat it as incomplete instead.
+                    missing.Add(name);
+                }
             }
-            else
-            {
-                // An ambient/default-context match would require CLR loading and is not valid
-                // cache authorization evidence. Treat it as incomplete instead.
-                missing.Add(name);
-            }
-        }
 
-        (IReadOnlyList<string> closure, bool closureComplete) = PreparedArtifactEvidence.BuildMetadataReferenceClosure(
-            selectedPaths, discovery, cancellationToken);
-        IReadOnlyDictionary<string, string> capturedDigests = PreparedArtifactEvidence.CaptureDigests(closure, cancellationToken);
-        return new ArchitectureRunnerPreparation(
-            repositoryRoot, symbols, discovery, resolveAssemblyOutputs,
-            closure, capturedDigests, missing, closureComplete)
+            (IReadOnlyList<string> closure, bool closureComplete) =
+                PreparedArtifactEvidence.BuildMetadataReferenceClosure(
+                    selectedPaths, discovery, cancellationToken);
+            IReadOnlyDictionary<string, string> capturedDigests =
+                PreparedArtifactEvidence.CaptureDigests(closure, cancellationToken);
+            return new ArchitectureRunnerPreparation(
+                repositoryRoot, symbols, discovery, resolveAssemblyOutputs,
+                closure, capturedDigests, missing, closureComplete)
+            {
+                GraphDrivenRootAssemblyNames = usesGraphDrivenAssemblySelection
+                    ? discovery.DiscoveredProjects
+                        .Select(project => project.AssemblyName)
+                        .Where(static name => !string.IsNullOrWhiteSpace(name))
+                        .Distinct(StringComparer.Ordinal)
+                        .ToArray()
+                    : Array.Empty<string>(),
+                SourceTextCache = sourceTextCache,
+            };
+        }
+        catch
         {
-            GraphDrivenRootAssemblyNames = usesGraphDrivenAssemblySelection
-                ? discovery.DiscoveredProjects
-                    .Select(project => project.AssemblyName)
-                    .Where(static name => !string.IsNullOrWhiteSpace(name))
-                    .Distinct(StringComparer.Ordinal)
-                    .ToArray()
-                : Array.Empty<string>(),
-        };
+            sourceTextCache.Dispose();
+            throw;
+        }
     }
 
     public ArchitectureRunnerSetup MaterializePreparedRunner(
@@ -204,7 +213,11 @@ public sealed class ArchitectureRunnerSetupService(
 
         VerifyPreparedArtifacts(preparation, cancellationToken);
 
-        ArchitectureSourceTextCache sourceTextCache = new();
+        // The preparation hands over its version-validated snapshot instead of forcing analysis to
+        // re-read everything. If a caller built a preparation without the internal seam, create a
+        // fresh one so each materialization still has a single bounded run-scoped cache.
+        ArchitectureSourceTextCache sourceTextCache =
+            preparation.SourceTextCache ?? new ArchitectureSourceTextCache();
         try
         {
             ResolutionResult resolution;
