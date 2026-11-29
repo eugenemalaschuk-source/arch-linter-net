@@ -71,7 +71,8 @@ public sealed class ArchitectureSourceFileFactIndex
         int MaxParallelism = 0,
         int? ParallelEligibilityThresholdOverride = null,
         IBoundedParallelPartitionRunner? PartitionRunner = null,
-        BenchmarkWorkObserver? BenchmarkWorkObserver = null);
+        BenchmarkWorkObserver? BenchmarkWorkObserver = null,
+        ArchitectureSourceTextCache? SourceTextCache = null);
 
     internal ArchitectureSourceFileFactIndex(
         IReadOnlyCollection<Assembly> targetAssemblies,

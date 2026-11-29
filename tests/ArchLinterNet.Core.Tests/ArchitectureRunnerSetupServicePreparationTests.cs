@@ -462,4 +462,72 @@ public sealed class ArchitectureRunnerSetupServicePreparationTests
             setup.Runner.Session.Context.Dispose();
         }
     }
+
+    [Test]
+    public async Task MaterializePreparedRunner_RepeatedAndParallel_NeverReusesADisposedCache()
+    {
+        string rootPath = Path.Combine(_repoRoot, "Root.dll");
+        CompileRealAssembly(rootPath, "Root");
+        var discovery = new FixedDiscoveryService
+        {
+            Result = ProjectDiscoveryResult.Empty with
+            {
+                ResolvedAssemblyPaths = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Root"] = rootPath,
+                },
+            },
+        };
+        ArchitectureRunnerSetupService service = CreateService(discovery);
+        var document = new ArchitectureContractDocument
+        {
+            Version = 1,
+            Name = "Test",
+            Analysis = new ArchitectureAnalysisConfiguration
+            {
+                TargetAssemblies = ["Root"],
+            },
+        };
+
+        ArchitectureRunnerPreparation preparation = service.PrepareRunner(document, _policyPath);
+        Assert.That(preparation.SourceLease, Is.Not.Null);
+
+        // validation materialization -> dispose -> graph/baseline-diff materialization.
+        ArchitectureRunnerSetup validation = service.MaterializePreparedRunner(document, preparation);
+        Assert.That(validation.Runner.Session.Context.SourceTextCache, Is.Not.Null);
+        validation.Runner.Session.Context.Dispose();
+
+        ArchitectureRunnerSetup graph = service.MaterializePreparedRunner(document, preparation);
+        try
+        {
+            Assert.That(graph.Runner.Session.Context.SourceTextCache, Is.Not.Null);
+            Assert.That(
+                graph.Runner.Session.Context.SourceTextCache!.GetOrRead(_policyPath),
+                Does.Contain("version: 1"));
+        }
+        finally
+        {
+            graph.Runner.Session.Context.Dispose();
+        }
+
+        // Two concurrent materializations of one preparation must each own a live cache.
+        ArchitectureRunnerPreparation parallelPreparation = service.PrepareRunner(document, _policyPath);
+        var first =
+            Task.Run(() => service.MaterializePreparedRunner(document, parallelPreparation));
+        var second =
+            Task.Run(() => service.MaterializePreparedRunner(document, parallelPreparation));
+        ArchitectureRunnerSetup[] setups = await Task.WhenAll(first, second);
+        try
+        {
+            Assert.That(setups[0].Runner.Session.Context.SourceTextCache,
+                Is.Not.SameAs(setups[1].Runner.Session.Context.SourceTextCache));
+            Assert.That(setups[1].Runner.Session.Context.SourceTextCache!.GetOrRead(_policyPath),
+                Does.Contain("version: 1"));
+        }
+        finally
+        {
+            setups[0].Runner.Session.Context.Dispose();
+            setups[1].Runner.Session.Context.Dispose();
+        }
+    }
 }

@@ -10,6 +10,11 @@ internal sealed class BenchmarkWorkObserver
 {
     private long _astSemanticLookups;
     private long _celContextConstructions;
+    private long _friendAssemblySourceDirectoriesEnumerated;
+    private long _friendAssemblySourceFilesEnumerated;
+    private long _friendAssemblySourceFileParses;
+    private long _friendAssemblySourceFileReads;
+    private long _friendAssemblySourceVerificationReads;
     private long _layerMembershipProbes;
     private long _methodBodyBuildContextResolutions;
     private long _methodBodyCompilationCalls;
@@ -25,9 +30,23 @@ internal sealed class BenchmarkWorkObserver
     private long _methodBodySyntaxTrees;
     private long _projectFileParses;
     private long _sourceFactFileParses;
+    private long _sourceFactSourceFileReads;
+    private long _sourceTextCacheHits;
+    private long _sourceTextCacheMisses;
 
     internal long ProjectFileParses => Interlocked.Read(ref _projectFileParses);
     internal long SourceFactFileParses => Interlocked.Read(ref _sourceFactFileParses);
+    internal long SourceFactSourceFileReads => Interlocked.Read(ref _sourceFactSourceFileReads);
+    internal long SourceTextCacheHits => Interlocked.Read(ref _sourceTextCacheHits);
+    internal long SourceTextCacheMisses => Interlocked.Read(ref _sourceTextCacheMisses);
+    internal long FriendAssemblySourceDirectoriesEnumerated =>
+        Interlocked.Read(ref _friendAssemblySourceDirectoriesEnumerated);
+    internal long FriendAssemblySourceFilesEnumerated =>
+        Interlocked.Read(ref _friendAssemblySourceFilesEnumerated);
+    internal long FriendAssemblySourceFileReads => Interlocked.Read(ref _friendAssemblySourceFileReads);
+    internal long FriendAssemblySourceVerificationReads =>
+        Interlocked.Read(ref _friendAssemblySourceVerificationReads);
+    internal long FriendAssemblySourceFileParses => Interlocked.Read(ref _friendAssemblySourceFileParses);
     internal long MethodBodyCompilationCalls => Interlocked.Read(ref _methodBodyCompilationCalls);
     internal long MethodBodySyntaxTrees => Interlocked.Read(ref _methodBodySyntaxTrees);
     internal long MethodBodySyntaxTreeParseCalls => Interlocked.Read(ref _methodBodySyntaxTreeParseCalls);
@@ -52,6 +71,46 @@ internal sealed class BenchmarkWorkObserver
     internal void RecordSourceFactFileParse()
     {
         Interlocked.Increment(ref _sourceFactFileParses);
+    }
+
+    internal void RecordSourceFactSourceFileRead()
+    {
+        Interlocked.Increment(ref _sourceFactSourceFileReads);
+    }
+
+    internal void RecordSourceTextCacheHit()
+    {
+        Interlocked.Increment(ref _sourceTextCacheHits);
+    }
+
+    internal void RecordSourceTextCacheMiss()
+    {
+        Interlocked.Increment(ref _sourceTextCacheMisses);
+    }
+
+    internal void RecordFriendAssemblySourceDirectoryEnumerated()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceDirectoriesEnumerated);
+    }
+
+    internal void RecordFriendAssemblySourceFileEnumerated()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceFilesEnumerated);
+    }
+
+    internal void RecordFriendAssemblySourceFileRead()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceFileReads);
+    }
+
+    internal void RecordFriendAssemblySourceVerificationRead()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceVerificationReads);
+    }
+
+    internal void RecordFriendAssemblySourceFileParse()
+    {
+        Interlocked.Increment(ref _friendAssemblySourceFileParses);
     }
 
     internal void RecordMethodBodyCompilation(long syntaxTreeCount)
@@ -135,6 +194,15 @@ internal sealed class BenchmarkWorkObserver
         Dictionary<string, long> values = new(StringComparer.Ordinal);
         AddIfObserved(values, nameof(ProjectFileParses), ProjectFileParses);
         AddIfObserved(values, nameof(SourceFactFileParses), SourceFactFileParses);
+        AddIfObserved(values, nameof(SourceFactSourceFileReads), SourceFactSourceFileReads);
+        AddIfObserved(values, nameof(SourceTextCacheHits), SourceTextCacheHits);
+        AddIfObserved(values, nameof(SourceTextCacheMisses), SourceTextCacheMisses);
+        AddIfObserved(values, nameof(FriendAssemblySourceDirectoriesEnumerated),
+            FriendAssemblySourceDirectoriesEnumerated);
+        AddIfObserved(values, nameof(FriendAssemblySourceFilesEnumerated), FriendAssemblySourceFilesEnumerated);
+        AddIfObserved(values, nameof(FriendAssemblySourceFileReads), FriendAssemblySourceFileReads);
+        AddIfObserved(values, nameof(FriendAssemblySourceVerificationReads), FriendAssemblySourceVerificationReads);
+        AddIfObserved(values, nameof(FriendAssemblySourceFileParses), FriendAssemblySourceFileParses);
         AddIfObserved(values, nameof(MethodBodyCompilationCalls), MethodBodyCompilationCalls);
         AddIfObserved(values, nameof(MethodBodySyntaxTrees), MethodBodySyntaxTrees);
         AddIfObserved(values, nameof(MethodBodySyntaxTreeParseCalls), MethodBodySyntaxTreeParseCalls);

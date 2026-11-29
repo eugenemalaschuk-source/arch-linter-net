@@ -8,7 +8,6 @@ namespace ArchLinterNet.Core.Discovery;
 
 public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDiscoveryService
 {
-    private static readonly char[] _pathSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
 
     private readonly IArchitectureFileSystem _fileSystem;
     private readonly IArchitectureProjectFileParser _projectFileParser;
@@ -53,8 +52,22 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         BenchmarkWorkObserver benchmarkWorkObserver,
         CancellationToken cancellationToken)
     {
+        return ResolveAndApply(
+            document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver,
+            sourceTextCache: null, cancellationToken);
+    }
+
+    internal ProjectDiscoveryResult ResolveAndApply(
+        ArchitectureContractDocument document,
+        string repositoryRoot,
+        bool resolveAssemblyOutputs,
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureSourceTextCache? sourceTextCache,
+        CancellationToken cancellationToken)
+    {
         ProjectDiscoveryResult discovery = ResolveFromDocument(
-            document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver, cancellationToken);
+            document, repositoryRoot, resolveAssemblyOutputs, benchmarkWorkObserver, sourceTextCache,
+            cancellationToken);
         ApplyDiscoveryResult(document.Analysis, discovery);
         return discovery;
     }
@@ -66,7 +79,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         CancellationToken cancellationToken = default)
     {
         return ResolveFromDocument(document, repositoryRoot, resolveAssemblyOutputs,
-            null, cancellationToken);
+            null, null, cancellationToken);
     }
 
     private ProjectDiscoveryResult ResolveFromDocument(
@@ -74,6 +87,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         string repositoryRoot,
         bool resolveAssemblyOutputs,
         BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureSourceTextCache? sourceTextCache,
         CancellationToken cancellationToken)
     {
         ArchitectureAnalysisConfiguration analysis = document.Analysis;
@@ -92,7 +106,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
         return BuildDiscoveryResult(
             projectPaths, analysis, repositoryRoot, resolveAssemblyOutputs, diagnostics, cancellationToken,
-            benchmarkWorkObserver);
+            benchmarkWorkObserver, sourceTextCache);
     }
 
     private List<string> ResolveSolutionProjectPaths(
@@ -138,7 +152,8 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         bool resolveAssemblyOutputs,
         List<ArchitectureProjectDiscoveryDiagnostic> diagnostics,
         CancellationToken cancellationToken,
-        BenchmarkWorkObserver? benchmarkWorkObserver = null)
+        BenchmarkWorkObserver? benchmarkWorkObserver = null,
+        ArchitectureSourceTextCache? sourceTextCache = null)
     {
         List<string> targetAssemblyNames = new();
         List<string> assemblySearchPaths = new();
@@ -147,13 +162,16 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         Dictionary<string, string> resolvedAssemblyPaths = new(StringComparer.Ordinal);
         Dictionary<string, string> resolvedAssemblyPathsByProject = new(StringComparer.OrdinalIgnoreCase);
 
+        using ArchitectureProjectSourceInventory sourceInventory =
+            new(_fileSystem, sourceTextCache, benchmarkWorkObserver);
+
         foreach (string projectPath in projectPaths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
             ProcessProjectPath(
                 projectPath, analysis, repositoryRoot, resolveAssemblyOutputs,
                 diagnostics, targetAssemblyNames, assemblySearchPaths, sourceRoots, discoveredProjects,
-                resolvedAssemblyPaths, resolvedAssemblyPathsByProject, benchmarkWorkObserver);
+                resolvedAssemblyPaths, resolvedAssemblyPathsByProject, benchmarkWorkObserver, sourceInventory);
         }
 
         return new ProjectDiscoveryResult(
@@ -180,7 +198,8 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         List<ArchitectureDiscoveredProject> discoveredProjects,
         Dictionary<string, string> resolvedAssemblyPaths,
         Dictionary<string, string> resolvedAssemblyPathsByProject,
-        BenchmarkWorkObserver? benchmarkWorkObserver)
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureProjectSourceInventory sourceInventory)
     {
         if (!_fileSystem.FileExists(projectPath))
         {
@@ -190,11 +209,14 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         }
 
         DiscoveredProjectFile projectFile;
+        ArchitectureProjectSourceSnapshot sources;
         try
         {
-            projectFile = benchmarkWorkObserver is not null
-                          && _projectFileParser is ArchitectureProjectFileParser
-                ? ArchitectureProjectFileParser.Parse(projectPath, _fileSystem, benchmarkWorkObserver)
+            sources = sourceInventory.BeginProject(
+                Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? string.Empty);
+            projectFile = _projectFileParser is ArchitectureProjectFileParser
+                ? ArchitectureProjectFileParser.Parse(
+                    projectPath, _fileSystem, benchmarkWorkObserver, sources)
                 : _projectFileParser.Parse(projectPath, _fileSystem);
         }
         catch (Exception ex)
@@ -221,7 +243,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
             return;
         }
 
-        if (!TryResolveOutput(projectFile, analysis, _fileSystem, out string outputDirectory,
+        if (!TryResolveOutput(projectFile, analysis, _fileSystem, sources, out string outputDirectory,
                 out ArchitectureProjectDiscoveryDiagnostic? diagnostic, out string? staleArtifactPath))
         {
             diagnostics.Add(diagnostic!);
@@ -273,6 +295,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         DiscoveredProjectFile projectFile,
         ArchitectureAnalysisConfiguration analysis,
         IArchitectureFileSystem fileSystem,
+        ArchitectureProjectSourceSnapshot sources,
         out string outputDirectory,
         out ArchitectureProjectDiscoveryDiagnostic? diagnostic,
         out string? staleArtifactPath)
@@ -295,8 +318,8 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
             }
 
             return FinishResolve(
-                projectFile, projectDirectory, candidatePath, fileSystem, out outputDirectory, out diagnostic,
-                out staleArtifactPath);
+                projectFile, candidatePath, fileSystem, sources, out outputDirectory,
+                out diagnostic, out staleArtifactPath);
         }
 
         List<(string Framework, string Directory, bool HasOutput)> candidates = projectFile.TargetFrameworks
@@ -313,8 +336,8 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
         if (withOutput.Count == 1)
             return FinishResolve(
-                projectFile, projectDirectory, withOutput[0].Directory, fileSystem, out outputDirectory, out diagnostic,
-                out staleArtifactPath);
+                projectFile, withOutput[0].Directory, fileSystem, sources,
+                out outputDirectory, out diagnostic, out staleArtifactPath);
 
         string checkedList = string.Join(", ", candidates.Select(candidate =>
             $"{candidate.Framework} ({(candidate.HasOutput ? "found" : "missing")})"));
@@ -335,9 +358,9 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
     private static bool FinishResolve(
         DiscoveredProjectFile projectFile,
-        string projectDirectory,
         string candidateOutputDirectory,
         IArchitectureFileSystem fileSystem,
+        ArchitectureProjectSourceSnapshot sources,
         out string outputDirectory,
         out ArchitectureProjectDiscoveryDiagnostic? diagnostic,
         out string? staleArtifactPath)
@@ -347,8 +370,10 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         staleArtifactPath = null;
         string dllPath = Path.Combine(candidateOutputDirectory, $"{projectFile.AssemblyName}.dll");
         DateTime dllWriteTimeUtc = fileSystem.GetLastWriteTimeUtc(dllPath);
-        DateTime latestSourceWriteTimeUtc =
-            GetLatestSourceWriteTimeUtc(projectDirectory, projectFile.AbsolutePath, fileSystem);
+        DateTime projectFileWriteTimeUtc = fileSystem.GetLastWriteTimeUtc(projectFile.AbsolutePath);
+        DateTime latestSourceWriteTimeUtc = sources.LatestSourceWriteTimeUtc is { } sourceTime && sourceTime > projectFileWriteTimeUtc
+            ? sourceTime
+            : projectFileWriteTimeUtc;
 
         if (dllWriteTimeUtc < latestSourceWriteTimeUtc)
         {
@@ -361,30 +386,6 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
         outputDirectory = candidateOutputDirectory;
         return true;
-    }
-
-    private static DateTime GetLatestSourceWriteTimeUtc(
-        string projectDirectory, string projectFilePath, IArchitectureFileSystem fileSystem)
-    {
-        DateTime latest = fileSystem.GetLastWriteTimeUtc(projectFilePath);
-
-        if (!fileSystem.DirectoryExists(projectDirectory)) return latest;
-
-        foreach (string file in fileSystem.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories))
-        {
-            string relativePath = Path.GetRelativePath(projectDirectory, file);
-            string[] segments = relativePath.Split(_pathSeparators);
-
-            if (segments.Any(segment =>
-                    string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
-                continue;
-
-            DateTime writeTime = fileSystem.GetLastWriteTimeUtc(file);
-            if (writeTime > latest) latest = writeTime;
-        }
-
-        return latest;
     }
 
     private static string BuildOutputDirectory(string projectDirectory, string configuration, string targetFramework)

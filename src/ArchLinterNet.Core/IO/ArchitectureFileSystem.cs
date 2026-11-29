@@ -6,6 +6,14 @@ public sealed class ArchitectureFileSystem : IArchitectureFileSystem, IArchitect
 {
     public static readonly ArchitectureFileSystem Real = new();
 
+    // Internal implementation detail: one metadata operation supplies both parts of the version
+    // without adding a new interface to this public type's API surface.
+    internal ArchitectureSourceFileVersion GetVersion(string path)
+    {
+        FileInfo info = new(path);
+        return new ArchitectureSourceFileVersion(info.LastWriteTimeUtc, info.Exists ? info.Length : -1);
+    }
+
     public Stream OpenRead(string path)
     {
         return File.OpenRead(path);

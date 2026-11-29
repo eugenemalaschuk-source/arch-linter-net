@@ -80,7 +80,8 @@ public sealed class ArchitectureAnalysisSession
     {
         Context = context ?? throw new ArgumentNullException(nameof(context));
         Document = document ?? throw new ArgumentNullException(nameof(document));
-        _methodBodyPreparationCache = new ArchitectureMethodBodyPreparationCache();
+        _methodBodyPreparationCache = new ArchitectureMethodBodyPreparationCache(
+            sourceTextCache: context.SourceTextCache);
         context.RegisterRunScopedResource(_methodBodyPreparationCache);
         SelectedContractIds = selectedContractIds;
         EnableUnmatchedIgnoreTracking = enableUnmatchedIgnoreTracking;
@@ -98,7 +99,8 @@ public sealed class ArchitectureAnalysisSession
             new ArchitectureSourceFileFactIndex.ProjectOwnership(context.ProjectDiscovery, SourceRootAssemblyOwnership: null),
             new ArchitectureSourceFileFactIndex.ConstructionOptions(
                 context.ProfilingCounters, context.CancellationToken, context.MaxParallelism,
-                BenchmarkWorkObserver: context.BenchmarkWorkObserver));
+                BenchmarkWorkObserver: context.BenchmarkWorkObserver,
+                SourceTextCache: context.SourceTextCache));
         ExpressionFacts = new ArchitectureExpressionFactService(
             RoleIndex, SourceFileFactIndex, context.ProjectDiscovery, context.ProfilingCounters, context.Timing,
             context.BenchmarkWorkObserver);

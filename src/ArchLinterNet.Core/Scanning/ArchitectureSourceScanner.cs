@@ -177,7 +177,8 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
         string[]? sourceRoots,
         IArchitectureFileSystem? fileSystem,
         CancellationToken cancellationToken,
-        BenchmarkWorkObserver? benchmarkWorkObserver)
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        ArchitectureSourceTextCache? sourceTextCache = null)
     {
         fileSystem ??= ArchitectureFileSystem.Real;
         string[] roots = sourceRoots ?? _defaultSourceRoots;
@@ -198,11 +199,28 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
                 string relativeToRoot = Path.GetRelativePath(fullRoot, filePath);
                 if (ArchitectureGeneratedFileFilter.IsExcluded(relativeToRoot)) continue;
 
-                benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
-                if (!FileContainsNamespace(filePath, layer, fileSystem)) continue;
+                string sourceText;
+                if (sourceTextCache is not null && ReferenceEquals(sourceTextCache.FileSystem, fileSystem))
+                {
+                    // Keep the original two-step error contract: a read failure while checking the
+                    // namespace skips the file, while a failure after a namespace match propagates.
+                    // The cache still removes the second physical read for matching files.
+                    benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
+                    if (!FileContainsNamespace(filePath, layer, fileSystem)) continue;
 
-                benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
-                string sourceText = fileSystem.ReadAllText(filePath);
+                    sourceText = sourceTextCache.GetOrRead(
+                        filePath,
+                        benchmarkWorkObserver,
+                        () => benchmarkWorkObserver?.RecordMethodBodySourceFileRead());
+                }
+                else
+                {
+                    benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
+                    if (!FileContainsNamespace(filePath, layer, fileSystem)) continue;
+
+                    benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
+                    sourceText = fileSystem.ReadAllText(filePath);
+                }
 
                 result.Add(new ArchitectureMethodBodySourceFile(
                     filePath,
@@ -211,6 +229,22 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
         }
 
         return result;
+    }
+
+    // The single namespace rule used by the cached and uncached scanner paths.
+    private static bool LinesContainNamespace(IEnumerable<string> lines, ArchitectureLayer layer)
+    {
+        foreach (string line in lines)
+        {
+            string trimmed = line.Trim();
+
+            if (!trimmed.StartsWith("namespace ", StringComparison.Ordinal)) continue;
+
+            string declared = trimmed[10..].TrimEnd('{', ' ', '\t', ';');
+            if (ArchitectureLayerResolver.MatchesNamespace(layer, declared)) return true;
+        }
+
+        return false;
     }
 
     internal static List<ForbiddenCallMatch> FindForbiddenUsagesInBodies(
@@ -317,22 +351,12 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
     {
         try
         {
-            foreach (string line in fileSystem.ReadLines(filePath))
-            {
-                string trimmed = line.Trim();
-
-                if (!trimmed.StartsWith("namespace ", StringComparison.Ordinal)) continue;
-
-                string declared = trimmed[10..].TrimEnd('{', ' ', '\t', ';');
-                if (ArchitectureLayerResolver.MatchesNamespace(layer, declared)) return true;
-            }
+            return LinesContainNamespace(fileSystem.ReadLines(filePath), layer);
         }
         catch (IOException)
         {
             return false;
         }
-
-        return false;
     }
 
     private static bool ContainsNamespace(CompilationUnitSyntax root, ArchitectureLayer layer)

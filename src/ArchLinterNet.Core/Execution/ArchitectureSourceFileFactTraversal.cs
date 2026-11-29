@@ -1,5 +1,6 @@
 using System.Reflection;
 using ArchLinterNet.Core.Discovery;
+using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
@@ -18,6 +19,7 @@ internal sealed class ArchitectureSourceFileFactTraversal
     private readonly IReadOnlyList<string> _sourceRoots;
     private readonly IReadOnlyList<string>? _preprocessorSymbols;
     private readonly IArchitectureFileSystem _fileSystem;
+    private readonly ArchitectureSourceTextCache? _sourceTextCache;
     private readonly IReadOnlyList<(string SourcePath, string AssemblyName)> _sourcePathAssemblyOwnership;
     private readonly CancellationToken _cancellationToken;
     private readonly AnalysisSessionProfilingCounters? _profilingCounters;
@@ -39,6 +41,7 @@ internal sealed class ArchitectureSourceFileFactTraversal
         _sourceRoots = sourceRoots ?? throw new ArgumentNullException(nameof(sourceRoots));
         _preprocessorSymbols = preprocessorSymbols;
         _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        _sourceTextCache = options.SourceTextCache;
         _sourcePathAssemblyOwnership = BuildSourcePathAssemblyOwnership(
             targetAssemblies ?? throw new ArgumentNullException(nameof(targetAssemblies)),
             _sourceRoots,
@@ -279,6 +282,16 @@ internal sealed class ArchitectureSourceFileFactTraversal
     {
         try
         {
+            if (_sourceTextCache is not null && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem))
+            {
+                sourceText = _sourceTextCache.GetOrRead(
+                    absoluteFile,
+                    _benchmarkWorkObserver,
+                    () => _benchmarkWorkObserver?.RecordSourceFactSourceFileRead());
+                return true;
+            }
+
+            _benchmarkWorkObserver?.RecordSourceFactSourceFileRead();
             sourceText = _fileSystem.ReadAllText(absoluteFile);
             return true;
         }

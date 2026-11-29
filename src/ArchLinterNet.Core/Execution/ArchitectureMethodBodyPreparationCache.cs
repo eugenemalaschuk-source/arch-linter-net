@@ -37,6 +37,8 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
     private readonly IArchitectureFileSystem _fileSystem;
 
+    private readonly ArchitectureSourceTextCache? _sourceTextCache;
+
     private readonly IArchitectureAssemblyLoader _assemblyLoader;
 
     private readonly ArchitectureProjectRoslynContextResolver _projectRoslynContextResolver = new();
@@ -45,10 +47,12 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
     internal ArchitectureMethodBodyPreparationCache(
         IArchitectureFileSystem? fileSystem = null,
-        IArchitectureAssemblyLoader? assemblyLoader = null)
+        IArchitectureAssemblyLoader? assemblyLoader = null,
+        ArchitectureSourceTextCache? sourceTextCache = null)
     {
         _fileSystem = fileSystem ?? ArchitectureFileSystem.Real;
         _assemblyLoader = assemblyLoader ?? ArchitectureAssemblyLoader.Real;
+        _sourceTextCache = sourceTextCache;
     }
 
     public ArchitectureMethodBodyPreparation Prepare(
@@ -73,7 +77,8 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                 sourceRoots,
                 _fileSystem,
                 cancellationToken,
-                benchmarkWorkObserver)));
+                benchmarkWorkObserver,
+                _sourceTextCache)));
         cancellationToken.ThrowIfCancellationRequested();
 
         if (inventory.SourceFilePaths.Count == 0)
