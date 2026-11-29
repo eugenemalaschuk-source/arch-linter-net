@@ -88,7 +88,6 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
         Action? onRead = null)
     {
         string key = NormalizePath(path);
-        string lastText = string.Empty;
 
         for (int attempt = 0; attempt < ReadAttempts; attempt++)
         {
@@ -97,12 +96,12 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_entries.TryGetValue(key, out LinkedListNode<Entry>? cached))
                 {
-                    string text = cached.Value.Text;
+                    string cachedText = cached.Value.Text;
                     DateTime version = cached.Value.Version;
                     if (IsCurrent(key, version) && IsCurrent(key, version))
                     {
                         benchmarkWorkObserver?.RecordSourceTextCacheHit();
-                        return text;
+                        return cachedText;
                     }
 
                     Remove(key);
@@ -111,7 +110,7 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
 
             benchmarkWorkObserver?.RecordSourceTextCacheMiss();
             DateTime versionBefore = _fileSystem.GetLastWriteTimeUtc(key);
-            lastText = _fileSystem.ReadAllText(key);
+            string text = _fileSystem.ReadAllText(key);
             onRead?.Invoke();
             DateTime versionAfter = _fileSystem.GetLastWriteTimeUtc(key);
 
@@ -134,12 +133,15 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
                     continue;
                 }
 
-                Retain(key, lastText, versionAfter);
-                return lastText;
+                Retain(key, text, versionAfter);
+                return text;
             }
         }
 
-        return lastText;
+        // A continuously changing file has no stable snapshot. Fail closed instead of handing an
+        // unconfirmed read to analysis; the caller's normal unreadable-input handling applies.
+        throw new IOException(
+            $"Source file '{key}' changed during {ReadAttempts} consecutive read attempts.");
     }
 
     public void Dispose()

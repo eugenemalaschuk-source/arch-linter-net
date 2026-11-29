@@ -149,7 +149,8 @@ public sealed class SourceParsingReuseTests
         Assert.That(discovery.DiscoveredProjects, Is.Empty);
         Assert.That(discovery.Diagnostics.Select(diagnostic => diagnostic.Kind),
             Has.Some.EqualTo("unparsable project file"));
-        Assert.That(observer.ProjectFileParses, Is.EqualTo(1));
+        Assert.That(observer.ProjectFileParses, Is.Zero,
+            "Source preparation failed before the project file itself was parsed.");
     }
 
     [Test]
@@ -431,6 +432,77 @@ public sealed class SourceParsingReuseTests
         Assert.That(final, Is.EqualTo("third"));
     }
 
+    [Test]
+    public void ContinuouslyChangingFile_ThrowsInsteadOfServingUnconfirmedText()
+    {
+        FakeArchitectureFileSystem inner = CreateFileSystem();
+        string path = $"{_repositoryRoot}/Type.cs";
+        AddFile(inner, path, "v0");
+        AlwaysChangingReadFileSystem fileSystem = new(inner, path);
+        using ArchitectureSourceTextCache cache = new(fileSystem);
+
+        Assert.Throws<IOException>(() => cache.GetOrRead(path));
+        Assert.That(cache.TryGet(path, out _), Is.False);
+    }
+
+    [Test]
+    public void CacheLease_HandsOffTheDiscoverySnapshotExactlyOnce()
+    {
+        using ArchitectureSourceTextCache discoveryCache = new();
+        ArchitectureSourceTextCacheLease lease = new(discoveryCache);
+
+        Assert.That(lease.TakeOrCreate(), Is.SameAs(discoveryCache));
+        discoveryCache.Dispose();
+
+        // A later materialization (validation -> dispose -> graph/baseline-diff) must not receive
+        // the disposed instance, even when the same preparation object is reused.
+        using ArchitectureSourceTextCache firstReplacement = lease.TakeOrCreate();
+        using ArchitectureSourceTextCache secondReplacement = lease.TakeOrCreate();
+        Assert.That(firstReplacement, Is.Not.SameAs(discoveryCache));
+        Assert.That(secondReplacement, Is.Not.SameAs(firstReplacement));
+    }
+
+    [Test]
+    public void SourceChangedBetweenProjects_SecondProjectUsesFreshFactsAndStaleness()
+    {
+        FakeArchitectureFileSystem inner = CreateFileSystem();
+        DateTime sourceTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        DateTime outputTime = sourceTime.AddMinutes(10);
+        DateTime changedTime = sourceTime.AddMinutes(20);
+        string assemblyInfo = $"{_repositoryRoot}/AssemblyInfo.cs";
+        string secondProject = $"{_repositoryRoot}/Second.csproj";
+
+        inner.AddFile($"{_repositoryRoot}/First.csproj", ProjectFile("First"), sourceTime);
+        inner.AddFile(secondProject, ProjectFile("Second"), sourceTime);
+        inner.AddFile(assemblyInfo, FriendSource("First.Friend"), sourceTime);
+        inner.AddFile(
+            $"{_repositoryRoot}/bin/Debug/net10.0/First.dll", string.Empty, outputTime);
+        inner.AddFile(
+            $"{_repositoryRoot}/bin/Debug/net10.0/Second.dll", string.Empty, outputTime);
+
+        MutateOnSecondProjectFileSystem fileSystem = new(
+            inner, secondProject, assemblyInfo, FriendSource("Second.Friend"), changedTime);
+        ArchitectureContractDocument document = CreateDocument("First.csproj", "Second.csproj");
+        ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+            document, _repositoryRoot, resolveAssemblyOutputs: true,
+            benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+        ArchitectureDiscoveredProject first =
+            discovery.DiscoveredProjects.Single(project => project.AssemblyName == "First");
+        ArchitectureDiscoveredProject second =
+            discovery.DiscoveredProjects.Single(project => project.AssemblyName == "Second");
+        Assert.That(first.FriendAssemblies.Select(friend => friend.AssemblyName),
+            Is.EqualTo(new[] { "First.Friend" }));
+        Assert.That(second.FriendAssemblies.Select(friend => friend.AssemblyName),
+            Is.EqualTo(new[] { "Second.Friend" }));
+        Assert.That(discovery.Diagnostics.Any(diagnostic =>
+                diagnostic.Kind == "stale project build output" && diagnostic.Subject.Contains("Second.csproj")),
+            Is.True, "The second project must see the source change in the staleness check.");
+        Assert.That(discovery.Diagnostics.Any(diagnostic =>
+                diagnostic.Kind == "stale project build output" && diagnostic.Subject.Contains("First.csproj")),
+            Is.False);
+    }
+
     private static IReadOnlyList<string> ReadFriends(
         FakeArchitectureFileSystem fileSystem, ArchitectureSourceTextCache cache)
     {
@@ -466,6 +538,11 @@ public sealed class SourceParsingReuseTests
         {
             Analysis = new ArchitectureAnalysisConfiguration { Projects = projects.ToList() },
         };
+    }
+
+    private static string NormalizeTestPath(string path)
+    {
+        return path.Replace('\\', '/').TrimEnd('/');
     }
 
     private static bool IsCaseSensitiveFileSystem(string root)
@@ -509,7 +586,7 @@ public sealed class SourceParsingReuseTests
 
     private class DelegatingFileSystem(IArchitectureFileSystem inner) : IArchitectureFileSystem
     {
-        public bool FileExists(string path) => inner.FileExists(path);
+        public virtual bool FileExists(string path) => inner.FileExists(path);
 
         public virtual string ReadAllText(string path) => inner.ReadAllText(path);
 
@@ -533,7 +610,7 @@ public sealed class SourceParsingReuseTests
     {
         public override string ReadAllText(string path)
         {
-            if (string.Equals(path, unreadablePath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(unreadablePath), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Simulated unreadable source file.");
 
             return base.ReadAllText(path);
@@ -562,7 +639,7 @@ public sealed class SourceParsingReuseTests
 
         public override string ReadAllText(string path)
         {
-            if (!_changed && string.Equals(path, _target, StringComparison.OrdinalIgnoreCase))
+            if (!_changed && string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase))
             {
                 _changed = true;
                 _inner.AddFile(path, _replacement, _replacementVersion);
@@ -574,19 +651,24 @@ public sealed class SourceParsingReuseTests
 
     // Forces two overlapping cache misses. The first caller captures text before waiting; the
     // second caller can therefore publish an entry that is stale by the time the first resumes.
-    private sealed class DelayedReadFileSystem(IArchitectureFileSystem inner, string target)
-        : DelegatingFileSystem(inner)
+    private sealed class DelayedReadFileSystem : DelegatingFileSystem
     {
+        private readonly string _target;
+        private int _readCount;
+
+        public DelayedReadFileSystem(IArchitectureFileSystem inner, string target) : base(inner)
+        {
+            _target = target;
+        }
+
         public ManualResetEventSlim FirstReadEntered { get; } = new(false);
 
         public ManualResetEventSlim ReleaseFirst { get; } = new(false);
 
-        private int _readCount;
-
         public override string ReadAllText(string path)
         {
             string text = base.ReadAllText(path);
-            if (string.Equals(path, target, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase)
                 && Interlocked.Increment(ref _readCount) == 1)
             {
                 FirstReadEntered.Set();
@@ -594,6 +676,68 @@ public sealed class SourceParsingReuseTests
             }
 
             return text;
+        }
+    }
+
+    private sealed class AlwaysChangingReadFileSystem : DelegatingFileSystem
+    {
+        private readonly FakeArchitectureFileSystem _inner;
+        private readonly string _target;
+        private DateTime _version = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        public AlwaysChangingReadFileSystem(FakeArchitectureFileSystem inner, string target) : base(inner)
+        {
+            _inner = inner;
+            _target = target;
+        }
+
+        public override string ReadAllText(string path)
+        {
+            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase))
+            {
+                _version = _version.AddMinutes(1);
+                _inner.AddFile(path, $"v{_version.Minute}", _version);
+            }
+
+            return base.ReadAllText(path);
+        }
+    }
+
+    private sealed class MutateOnSecondProjectFileSystem : DelegatingFileSystem
+    {
+        private readonly FakeArchitectureFileSystem _inner;
+        private readonly string _targetProject;
+        private readonly string _sourcePath;
+        private readonly string _newContent;
+        private readonly DateTime _newVersion;
+        private bool _mutated;
+
+        public MutateOnSecondProjectFileSystem(
+            FakeArchitectureFileSystem inner,
+            string targetProject,
+            string sourcePath,
+            string newContent,
+            DateTime newVersion)
+            : base(inner)
+        {
+            _inner = inner;
+            _targetProject = targetProject;
+            _sourcePath = sourcePath;
+            _newContent = newContent;
+            _newVersion = newVersion;
+        }
+
+        public override bool FileExists(string path)
+        {
+            if (!_mutated
+                && string.Equals(
+                    NormalizeTestPath(path), NormalizeTestPath(_targetProject), StringComparison.OrdinalIgnoreCase))
+            {
+                _mutated = true;
+                _inner.AddFile(_sourcePath, _newContent, _newVersion);
+            }
+
+            return base.FileExists(path);
         }
     }
 }

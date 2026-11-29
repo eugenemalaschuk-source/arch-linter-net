@@ -6,19 +6,21 @@ namespace ArchLinterNet.Core.Discovery;
 
 // Per-discovery cache keyed by project directory. Shared roots (for example Unity-generated
 // project files that all live at the repository root) enumerate, read and parse each source file
-// once, and the staleness check reuses the same enumeration instead of walking the directory again.
-// The inventory owns no process-global state and is disposed when discovery finishes.
+// once, and the stale-output check reuses the same inventory. Before each project starts, the
+// directory is re-enumerated and re-stat'ed; a changed file set or write time rebuilds the inventory
+// instead of serving stale friend facts or stale staleness evidence. The cache owns no process-wide
+// state and is disposed when discovery finishes.
 internal sealed class ArchitectureProjectSourceInventory : IDisposable
 {
-    private readonly IArchitectureFileSystem _fileSystem;
-    private readonly ArchitectureSourceTextCache? _sourceTextCache;
-    private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
     // Path identity must follow the host file system. On case-sensitive systems Domain and domain
     // are different directories; merging them would mix friend facts and write times.
     private static readonly StringComparer _directoryComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private readonly Dictionary<string, Lazy<DirectoryInventory>> _directories = new(_directoryComparer);
+    private readonly IArchitectureFileSystem _fileSystem;
+    private readonly ArchitectureSourceTextCache? _sourceTextCache;
+    private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
+    private readonly Dictionary<string, DirectoryInventory> _directories = new(_directoryComparer);
     private readonly Lock _gate = new();
     private bool _disposed;
 
@@ -32,16 +34,23 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         _benchmarkWorkObserver = benchmarkWorkObserver;
     }
 
-    internal IReadOnlyList<ArchitectureDiscoveredFriendAssembly> GetFriendAssemblies(string projectDirectory)
+    internal ArchitectureProjectSourceSnapshot BeginProject(string projectDirectory)
     {
-        return GetDirectory(projectDirectory).FriendAssemblies;
-    }
+        string key = Path.GetFullPath(projectDirectory);
+        DirectoryFingerprint fingerprint = ComputeFingerprint(key);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_directories.TryGetValue(key, out DirectoryInventory? existing)
+                && existing.Fingerprint.Equals(fingerprint))
+            {
+                return existing.Snapshot;
+            }
 
-    internal DateTime GetLatestSourceWriteTimeUtc(string projectDirectory, string projectFilePath)
-    {
-        DateTime latest = _fileSystem.GetLastWriteTimeUtc(projectFilePath);
-        DateTime? directoryLatest = GetDirectory(projectDirectory).LatestSourceWriteTimeUtc;
-        return directoryLatest is { } candidate && candidate > latest ? candidate : latest;
+            DirectoryInventory created = BuildDirectory(key, fingerprint);
+            _directories[key] = created;
+            return created.Snapshot;
+        }
     }
 
     public void Dispose()
@@ -54,52 +63,36 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         }
     }
 
-    private DirectoryInventory GetDirectory(string projectDirectory)
+    private DirectoryInventory BuildDirectory(string directory, DirectoryFingerprint fingerprint)
     {
-        string key = Path.GetFullPath(projectDirectory);
-        Lazy<DirectoryInventory> inventory;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_directories.TryGetValue(key, out inventory!))
-            {
-                inventory = new Lazy<DirectoryInventory>(
-                    () => BuildDirectory(key), LazyThreadSafetyMode.ExecutionAndPublication);
-                _directories.Add(key, inventory);
-            }
-        }
-
-        return inventory.Value;
-    }
-
-    private DirectoryInventory BuildDirectory(string directory)
-    {
-        if (!_fileSystem.DirectoryExists(directory))
-        {
-            return new DirectoryInventory([], latestSourceWriteTimeUtc: null);
-        }
-
         _benchmarkWorkObserver?.RecordFriendAssemblySourceDirectoryEnumerated();
-        var files = _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
-            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        List<ArchitectureDiscoveredFriendAssembly> friendAssemblies = new();
-        foreach (string file in files)
+        var friendAssemblies = new List<ArchitectureDiscoveredFriendAssembly>();
+        foreach (FileStamp file in fingerprint.Files)
         {
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileEnumerated();
-            string sourceText = ReadSourceText(file);
+            string sourceText = ReadSourceText(file.Path);
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileParse();
             friendAssemblies.AddRange(
-                ArchitectureProjectFileParser.ParseSourceFriendAssembliesFromText(file, sourceText));
+                ArchitectureProjectFileParser.ParseSourceFriendAssembliesFromText(file.Path, sourceText));
         }
 
-        // Write times are materialized only when the caller actually runs the stale-output check,
-        // so metadata-only discovery does not pay for a stat pass it never consumes.
-        Lazy<DateTime?> latestWriteTime = new(
-            () => ComputeLatestWriteTimeUtc(files), LazyThreadSafetyMode.ExecutionAndPublication);
-        return new DirectoryInventory(friendAssemblies, latestWriteTime);
+        DateTime? latestWriteTimeUtc = fingerprint.Files.Count == 0
+            ? null
+            : fingerprint.Files.Max(file => file.WriteTimeUtc);
+        return new DirectoryInventory(
+            fingerprint, new ArchitectureProjectSourceSnapshot(friendAssemblies, latestWriteTimeUtc));
+    }
+
+    private DirectoryFingerprint ComputeFingerprint(string directory)
+    {
+        if (!_fileSystem.DirectoryExists(directory)) return DirectoryFingerprint.Empty;
+
+        return new DirectoryFingerprint(
+            _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
+                .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+                .Select(file => new FileStamp(file, _fileSystem.GetLastWriteTimeUtc(file)))
+                .ToArray());
     }
 
     private string ReadSourceText(string file)
@@ -116,39 +109,51 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         return _fileSystem.ReadAllText(file);
     }
 
-    private DateTime? ComputeLatestWriteTimeUtc(IReadOnlyList<string> files)
+    private sealed record FileStamp(string Path, DateTime WriteTimeUtc);
+
+    private sealed class DirectoryFingerprint : IEquatable<DirectoryFingerprint>
     {
-        DateTime? latest = null;
-        foreach (string file in files)
+        public static DirectoryFingerprint Empty { get; } = new([]);
+
+        public DirectoryFingerprint(IReadOnlyList<FileStamp> files)
         {
-            DateTime writeTime = _fileSystem.GetLastWriteTimeUtc(file);
-            if (latest is null || writeTime > latest) latest = writeTime;
+            Files = files;
         }
 
-        return latest;
+        public IReadOnlyList<FileStamp> Files { get; }
+
+        public bool Equals(DirectoryFingerprint? other)
+        {
+            if (other is null || Files.Count != other.Files.Count) return false;
+            for (int index = 0; index < Files.Count; index++)
+            {
+                FileStamp left = Files[index];
+                FileStamp right = other.Files[index];
+                if (!string.Equals(left.Path, right.Path, StringComparison.Ordinal)
+                    || left.WriteTimeUtc != right.WriteTimeUtc)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public override bool Equals(object? obj) => obj is DirectoryFingerprint other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            HashCode hash = new();
+            foreach (FileStamp file in Files)
+            {
+                hash.Add(file.Path, StringComparer.Ordinal);
+                hash.Add(file.WriteTimeUtc);
+            }
+
+            return hash.ToHashCode();
+        }
     }
 
-    private sealed class DirectoryInventory
-    {
-        private readonly Lazy<DateTime?> _latestWriteTimeUtc;
-
-        public DirectoryInventory(
-            IReadOnlyList<ArchitectureDiscoveredFriendAssembly> friendAssemblies,
-            Lazy<DateTime?> latestWriteTimeUtc)
-        {
-            FriendAssemblies = friendAssemblies;
-            _latestWriteTimeUtc = latestWriteTimeUtc;
-        }
-
-        public DirectoryInventory(
-            IReadOnlyList<ArchitectureDiscoveredFriendAssembly> friendAssemblies,
-            DateTime? latestSourceWriteTimeUtc)
-            : this(friendAssemblies, new Lazy<DateTime?>(() => latestSourceWriteTimeUtc))
-        {
-        }
-
-        public IReadOnlyList<ArchitectureDiscoveredFriendAssembly> FriendAssemblies { get; }
-
-        public DateTime? LatestSourceWriteTimeUtc => _latestWriteTimeUtc.Value;
-    }
+    private sealed record DirectoryInventory(
+        DirectoryFingerprint Fingerprint, ArchitectureProjectSourceSnapshot Snapshot);
 }

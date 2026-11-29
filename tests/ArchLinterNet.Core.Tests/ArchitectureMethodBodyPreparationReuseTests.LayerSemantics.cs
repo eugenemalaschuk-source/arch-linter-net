@@ -1,5 +1,6 @@
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Execution;
+using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
@@ -100,6 +101,8 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
         };
         string repositoryRoot = Path.Combine(Path.GetTempPath(), "arch-linter-method-body-read-failure");
 
+        // Both the original line-read path and the shared-text path must fail closed: a file that
+        // cannot be read after its namespace matched must never be silently dropped.
         Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
             repositoryRoot,
             layer,
@@ -107,6 +110,16 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             fileSystem,
             CancellationToken.None,
             benchmarkWorkObserver: null));
+
+        using ArchitectureSourceTextCache cache = new(fileSystem);
+        Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+            repositoryRoot,
+            layer,
+            ["src"],
+            fileSystem,
+            CancellationToken.None,
+            benchmarkWorkObserver: null,
+            sourceTextCache: cache));
     }
 
     private sealed class ReadAllTextFailingFileSystem : IArchitectureFileSystem

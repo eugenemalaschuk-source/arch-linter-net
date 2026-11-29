@@ -185,7 +185,7 @@ public sealed class ArchitectureRunnerSetupService(
                         .Distinct(StringComparer.Ordinal)
                         .ToArray()
                     : Array.Empty<string>(),
-                SourceTextCache = sourceTextCache,
+                SourceLease = new ArchitectureSourceTextCacheLease(sourceTextCache),
             };
         }
         catch
@@ -217,7 +217,7 @@ public sealed class ArchitectureRunnerSetupService(
         // re-read everything. If a caller built a preparation without the internal seam, create a
         // fresh one so each materialization still has a single bounded run-scoped cache.
         ArchitectureSourceTextCache sourceTextCache =
-            preparation.SourceTextCache ?? new ArchitectureSourceTextCache();
+            preparation.SourceLease?.TakeOrCreate() ?? new ArchitectureSourceTextCache();
         try
         {
             ResolutionResult resolution;

@@ -22,7 +22,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
         string projectPath,
         IArchitectureFileSystem? fileSystem,
         BenchmarkWorkObserver? benchmarkWorkObserver,
-        ArchitectureProjectSourceInventory? sourceInventory = null)
+        ArchitectureProjectSourceSnapshot? projectSources = null)
     {
         fileSystem ??= ArchitectureFileSystem.Real;
         benchmarkWorkObserver?.RecordProjectFileParse();
@@ -40,7 +40,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
         Dictionary<string, ArchitectureDiscoveredProjectProperty> properties =
             ParseProperties(document, projectPath, fileSystem);
         List<ArchitectureDiscoveredFriendAssembly> friendAssemblies =
-            ParseFriendAssemblies(document, projectPath, fileSystem, sourceInventory);
+            ParseFriendAssemblies(document, projectPath, fileSystem, projectSources);
         List<ArchitectureDiscoveredProjectReference> projectReferences = ParseProjectReferences(document, projectPath);
 
         return new DiscoveredProjectFile(
@@ -154,7 +154,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
         XDocument document,
         string projectPath,
         IArchitectureFileSystem fileSystem,
-        ArchitectureProjectSourceInventory? sourceInventory)
+        ArchitectureProjectSourceSnapshot? projectSources)
     {
         string sourcePath = Path.GetFullPath(projectPath);
         IEnumerable<ArchitectureDiscoveredFriendAssembly> projectFileDeclarations = document
@@ -165,7 +165,7 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
 
         string projectDirectory = Path.GetDirectoryName(sourcePath) ?? string.Empty;
         IEnumerable<ArchitectureDiscoveredFriendAssembly> sourceDeclarations =
-            sourceInventory?.GetFriendAssemblies(projectDirectory)
+            projectSources?.FriendAssemblies
             ?? ParseSourceFriendAssemblies(projectDirectory, fileSystem);
 
         return projectFileDeclarations

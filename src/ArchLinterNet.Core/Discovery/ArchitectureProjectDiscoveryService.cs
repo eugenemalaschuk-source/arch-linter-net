@@ -209,11 +209,14 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         }
 
         DiscoveredProjectFile projectFile;
+        ArchitectureProjectSourceSnapshot sources;
         try
         {
+            sources = sourceInventory.BeginProject(
+                Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? string.Empty);
             projectFile = _projectFileParser is ArchitectureProjectFileParser
                 ? ArchitectureProjectFileParser.Parse(
-                    projectPath, _fileSystem, benchmarkWorkObserver, sourceInventory)
+                    projectPath, _fileSystem, benchmarkWorkObserver, sources)
                 : _projectFileParser.Parse(projectPath, _fileSystem);
         }
         catch (Exception ex)
@@ -240,7 +243,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
             return;
         }
 
-        if (!TryResolveOutput(projectFile, analysis, _fileSystem, sourceInventory, out string outputDirectory,
+        if (!TryResolveOutput(projectFile, analysis, _fileSystem, sources, out string outputDirectory,
                 out ArchitectureProjectDiscoveryDiagnostic? diagnostic, out string? staleArtifactPath))
         {
             diagnostics.Add(diagnostic!);
@@ -292,7 +295,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         DiscoveredProjectFile projectFile,
         ArchitectureAnalysisConfiguration analysis,
         IArchitectureFileSystem fileSystem,
-        ArchitectureProjectSourceInventory sourceInventory,
+        ArchitectureProjectSourceSnapshot sources,
         out string outputDirectory,
         out ArchitectureProjectDiscoveryDiagnostic? diagnostic,
         out string? staleArtifactPath)
@@ -315,7 +318,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
             }
 
             return FinishResolve(
-                projectFile, projectDirectory, candidatePath, fileSystem, sourceInventory, out outputDirectory,
+                projectFile, candidatePath, fileSystem, sources, out outputDirectory,
                 out diagnostic, out staleArtifactPath);
         }
 
@@ -333,7 +336,7 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
         if (withOutput.Count == 1)
             return FinishResolve(
-                projectFile, projectDirectory, withOutput[0].Directory, fileSystem, sourceInventory,
+                projectFile, withOutput[0].Directory, fileSystem, sources,
                 out outputDirectory, out diagnostic, out staleArtifactPath);
 
         string checkedList = string.Join(", ", candidates.Select(candidate =>
@@ -355,10 +358,9 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
 
     private static bool FinishResolve(
         DiscoveredProjectFile projectFile,
-        string projectDirectory,
         string candidateOutputDirectory,
         IArchitectureFileSystem fileSystem,
-        ArchitectureProjectSourceInventory sourceInventory,
+        ArchitectureProjectSourceSnapshot sources,
         out string outputDirectory,
         out ArchitectureProjectDiscoveryDiagnostic? diagnostic,
         out string? staleArtifactPath)
@@ -368,8 +370,10 @@ public sealed class ArchitectureProjectDiscoveryService : IArchitectureProjectDi
         staleArtifactPath = null;
         string dllPath = Path.Combine(candidateOutputDirectory, $"{projectFile.AssemblyName}.dll");
         DateTime dllWriteTimeUtc = fileSystem.GetLastWriteTimeUtc(dllPath);
-        DateTime latestSourceWriteTimeUtc =
-            sourceInventory.GetLatestSourceWriteTimeUtc(projectDirectory, projectFile.AbsolutePath);
+        DateTime projectFileWriteTimeUtc = fileSystem.GetLastWriteTimeUtc(projectFile.AbsolutePath);
+        DateTime latestSourceWriteTimeUtc = sources.LatestSourceWriteTimeUtc is { } sourceTime && sourceTime > projectFileWriteTimeUtc
+            ? sourceTime
+            : projectFileWriteTimeUtc;
 
         if (dllWriteTimeUtc < latestSourceWriteTimeUtc)
         {

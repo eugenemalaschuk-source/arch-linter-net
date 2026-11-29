@@ -202,17 +202,10 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
                 string sourceText;
                 if (sourceTextCache is not null && ReferenceEquals(sourceTextCache.FileSystem, fileSystem))
                 {
-                    try
-                    {
-                        sourceText = sourceTextCache.GetOrRead(
-                            filePath,
-                            benchmarkWorkObserver,
-                            () => benchmarkWorkObserver?.RecordMethodBodySourceFileRead());
-                    }
-                    catch (IOException)
-                    {
-                        continue;
-                    }
+                    sourceText = sourceTextCache.GetOrRead(
+                        filePath,
+                        benchmarkWorkObserver,
+                        () => benchmarkWorkObserver?.RecordMethodBodySourceFileRead());
 
                     // The shared-text path reads once and checks the namespace from the same
                     // snapshot. Without a run-scoped cache the historical two-read contract is

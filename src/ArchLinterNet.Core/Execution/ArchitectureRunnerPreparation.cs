@@ -19,7 +19,7 @@ public sealed record ArchitectureRunnerPreparation(
     // Internal ownership hand-off: discovery may leave a version-validated source-text snapshot
     // here for MaterializePreparedRunner. Hits are revalidated against file write times, so a build
     // that changed sources between preparation and materialization cannot serve stale text.
-    internal ArchitectureSourceTextCache? SourceTextCache { get; init; }
+    internal ArchitectureSourceTextCacheLease? SourceLease { get; init; }
 
     // When the policy selects a project/solution graph without authored target_assemblies,
     // discovery owns the root identities even if an output is stale and cannot be scanned yet.
