@@ -92,7 +92,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
 
         DateTime? latestWriteTimeUtc = fingerprint.Files.Count == 0
             ? null
-            : fingerprint.Files.Max(file => file.WriteTimeUtc);
+            : fingerprint.Files.Max(file => file.Version.WriteTimeUtc);
         return new DirectoryInventory(
             fingerprint, new ArchitectureProjectSourceSnapshot(friendAssemblies, latestWriteTimeUtc));
     }
@@ -105,7 +105,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
                 .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
                 .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
-                .Select(file => new FileStamp(file, _fileSystem.GetLastWriteTimeUtc(file)))
+                .Select(file => new FileStamp(file, ArchitectureSourceFileVersion.Read(_fileSystem, file)))
                 .ToArray());
     }
 
@@ -123,7 +123,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         return _fileSystem.ReadAllText(file);
     }
 
-    private sealed record FileStamp(string Path, DateTime WriteTimeUtc);
+    private sealed record FileStamp(string Path, ArchitectureSourceFileVersion Version);
 
     private sealed class DirectoryFingerprint(IReadOnlyList<FileStamp> files) : IEquatable<DirectoryFingerprint>
     {
@@ -139,7 +139,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
                 FileStamp left = files[index];
                 FileStamp right = other.Files[index];
                 if (!string.Equals(left.Path, right.Path, StringComparison.Ordinal)
-                    || left.WriteTimeUtc != right.WriteTimeUtc)
+                    || !left.Version.Equals(right.Version))
                 {
                     return false;
                 }
@@ -159,7 +159,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             foreach (FileStamp file in files)
             {
                 hash.Add(file.Path, StringComparer.Ordinal);
-                hash.Add(file.WriteTimeUtc);
+                hash.Add(file.Version);
             }
 
             return hash.ToHashCode();

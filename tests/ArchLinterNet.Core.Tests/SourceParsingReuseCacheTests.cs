@@ -1,10 +1,8 @@
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Discovery;
-using ArchLinterNet.Core.Execution;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Profiling;
-using ArchLinterNet.Core.Scanning;
 using NUnit.Framework;
 
 namespace ArchLinterNet.Core.Tests;
@@ -14,6 +12,7 @@ namespace ArchLinterNet.Core.Tests;
 [TestFixture]
 public sealed partial class SourceParsingReuseTests
 {
+    [Test]
     public void SnapshotChangedDuringRead_IsNotCached()
     {
         FakeArchitectureFileSystem inner = CreateFileSystem();
@@ -23,7 +22,7 @@ public sealed partial class SourceParsingReuseTests
         inner.AddFile(path, "first", firstVersion);
         MutatingReadFileSystem fileSystem = new(inner, path, "second", secondVersion);
 
-        using ArchitectureSourceTextCache cache = new(fileSystem);
+        ArchitectureSourceTextCache cache = new(fileSystem);
         BenchmarkWorkObserver observer = new();
         Assert.That(cache.GetOrRead(path, observer), Is.EqualTo("second"));
         Assert.That(observer.SourceTextCacheMisses, Is.EqualTo(2),
@@ -44,27 +43,20 @@ public sealed partial class SourceParsingReuseTests
         inner.AddFile(path, "first", firstVersion);
         DelayedReadFileSystem fileSystem = new(inner, path);
         ArchitectureSourceTextCache cache = new(fileSystem);
-        try
-        {
-            var delayed = Task.Run(() => cache.GetOrRead(path));
-            Assert.That(fileSystem.FirstReadEntered.Wait(TimeSpan.FromSeconds(10)), Is.True);
+        var delayed = Task.Run(() => cache.GetOrRead(path));
+        Assert.That(fileSystem.FirstReadEntered.Wait(TimeSpan.FromSeconds(10)), Is.True);
 
-            // The second caller publishes a snapshot; a third change then makes that raced entry stale
-            // before the delayed caller reaches the cache lock.
-            inner.AddFile(path, "second", firstVersion.AddMinutes(1));
-            string second = cache.GetOrRead(path);
-            inner.AddFile(path, "third", firstVersion.AddMinutes(2));
-            fileSystem.ReleaseFirst.Set();
+        // The second caller publishes a snapshot; a third change then makes that raced entry stale
+        // before the delayed caller reaches the cache lock.
+        inner.AddFile(path, "second", firstVersion.AddMinutes(1));
+        string second = cache.GetOrRead(path);
+        inner.AddFile(path, "third", firstVersion.AddMinutes(2));
+        fileSystem.ReleaseFirst.Set();
 
-            Assert.That(second, Is.EqualTo("second"));
-            Assert.That(delayed.GetAwaiter().GetResult(), Is.EqualTo("third"));
-            Assert.That(cache.TryGet(path, out string final), Is.True);
-            Assert.That(final, Is.EqualTo("third"));
-        }
-        finally
-        {
-            cache.Dispose();
-        }
+        Assert.That(second, Is.EqualTo("second"));
+        Assert.That(delayed.GetAwaiter().GetResult(), Is.EqualTo("third"));
+        Assert.That(cache.TryGet(path, out string final), Is.True);
+        Assert.That(final, Is.EqualTo("third"));
     }
 
     [Test]
@@ -75,15 +67,8 @@ public sealed partial class SourceParsingReuseTests
         AddFile(inner, path, "v0");
         AlwaysChangingReadFileSystem fileSystem = new(inner, path);
         ArchitectureSourceTextCache cache = new(fileSystem);
-        try
-        {
-            Assert.Throws<IOException>(() => cache.GetOrRead(path));
-            Assert.That(cache.TryGet(path, out _), Is.False);
-        }
-        finally
-        {
-            cache.Dispose();
-        }
+        Assert.Throws<IOException>(() => cache.GetOrRead(path));
+        Assert.That(cache.TryGet(path, out _), Is.False);
     }
 
     [Test]

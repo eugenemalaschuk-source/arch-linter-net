@@ -112,21 +112,67 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             benchmarkWorkObserver: null));
 
         ArchitectureSourceTextCache cache = new(fileSystem);
-        try
+        Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+            repositoryRoot,
+            layer,
+            ["src"],
+            fileSystem,
+            CancellationToken.None,
+            benchmarkWorkObserver: null,
+            sourceTextCache: cache));
+    }
+
+    [Test]
+    public void SourceInventory_InitialReadFailureOutsideNamespace_FailsClosedWithCache()
+    {
+        NamespaceMismatchFailingFileSystem fileSystem = new();
+        ArchitectureLayer layer = new()
         {
-            Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
-                repositoryRoot,
-                layer,
-                ["src"],
-                fileSystem,
-                CancellationToken.None,
-                benchmarkWorkObserver: null,
-                sourceTextCache: cache));
-        }
-        finally
+            Namespace = "ArchLinterNet.Core.Tests.MethodBodyPreparationTargets.Consumer",
+        };
+        string repositoryRoot = Path.Combine(Path.GetTempPath(), "arch-linter-method-body-initial-failure");
+
+        Assert.That(ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+                repositoryRoot, layer, ["src"], fileSystem, CancellationToken.None,
+                benchmarkWorkObserver: null),
+            Is.Empty, "The original line-based path skips an unreadable file outside the layer.");
+
+        // The shared-text path reads once before applying the namespace gate, so it intentionally
+        // fails closed for either kind of read failure.
+        ArchitectureSourceTextCache cache = new(fileSystem);
+        Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+            repositoryRoot,
+            layer,
+            ["src"],
+            fileSystem,
+            CancellationToken.None,
+            benchmarkWorkObserver: null,
+            sourceTextCache: cache));
+    }
+
+    private sealed class NamespaceMismatchFailingFileSystem : IArchitectureFileSystem
+    {
+        public bool FileExists(string path) => false;
+
+        public string ReadAllText(string path) => throw new IOException("Injected initial read failure.");
+
+        public IEnumerable<string> ReadLines(string path) => ["namespace Unrelated.Namespace;"];
+
+        public bool DirectoryExists(string path) => true;
+
+        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
         {
-            cache.Dispose();
+            return [Path.Combine(path, "ReadFailure.cs")];
         }
+
+        public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption)
+        {
+            return [];
+        }
+
+        public DateTime GetLastWriteTimeUtc(string path) => DateTime.UnixEpoch;
+
+        public string GetCurrentDirectory() => Path.GetTempPath();
     }
 
     private sealed class ReadAllTextFailingFileSystem : IArchitectureFileSystem

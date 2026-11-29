@@ -97,8 +97,8 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
                 if (_entries.TryGetValue(key, out LinkedListNode<Entry>? cached))
                 {
                     string cachedText = cached.Value.Text;
-                    FileVersion version = cached.Value.Version;
-                    if (ReadVersion(key).Equals(version))
+                    ArchitectureSourceFileVersion version = cached.Value.Version;
+                    if (ArchitectureSourceFileVersion.Read(_fileSystem, key).Equals(version))
                     {
                         benchmarkWorkObserver?.RecordSourceTextCacheHit();
                         return cachedText;
@@ -109,10 +109,10 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
             }
 
             benchmarkWorkObserver?.RecordSourceTextCacheMiss();
-            FileVersion versionBefore = ReadVersion(key);
+            ArchitectureSourceFileVersion versionBefore = ArchitectureSourceFileVersion.Read(_fileSystem, key);
             string text = _fileSystem.ReadAllText(key);
             onRead?.Invoke();
-            FileVersion versionAfter = ReadVersion(key);
+            ArchitectureSourceFileVersion versionAfter = ArchitectureSourceFileVersion.Read(_fileSystem, key);
 
             // A write that lands during ReadAllText makes the bytes and the timestamp disagree.
             // Serve the caller's text but never publish it as a reusable snapshot.
@@ -123,7 +123,7 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_entries.TryGetValue(key, out LinkedListNode<Entry>? raced))
                 {
-                    if (ReadVersion(key).Equals(raced.Value.Version))
+                    if (ArchitectureSourceFileVersion.Read(_fileSystem, key).Equals(raced.Value.Version))
                     {
                         benchmarkWorkObserver?.RecordSourceTextCacheHit();
                         return raced.Value.Text;
@@ -156,20 +156,7 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
         }
     }
 
-    // Last-write time is the repository's existing change signal; length is included for real
-    // files so a same-timestamp rewrite with a different size cannot masquerade as unchanged.
-    // A same-timestamp, same-size rewrite is intentionally out of scope for the run snapshot: the
-    // documented contract requires a new run after repository inputs change.
-    private FileVersion ReadVersion(string key)
-    {
-        DateTime writeTimeUtc = _fileSystem.GetLastWriteTimeUtc(key);
-        long length = ReferenceEquals(_fileSystem, ArchitectureFileSystem.Real)
-            ? new FileInfo(key).Length
-            : -1;
-        return new FileVersion(writeTimeUtc, length);
-    }
-
-    private void Retain(string key, string text, FileVersion version)
+    private void Retain(string key, string text, ArchitectureSourceFileVersion version)
     {
         // An oversized single file is returned but never retained, so it cannot evict the rest of
         // the repository or exceed the bound. Entries are also capped so empty files, which cost
@@ -212,7 +199,5 @@ internal sealed class ArchitectureSourceTextCache : IDisposable
         return Path.GetFullPath(path);
     }
 
-    private sealed record Entry(string Path, string Text, FileVersion Version);
-
-    private readonly record struct FileVersion(DateTime WriteTimeUtc, long Length);
+    private sealed record Entry(string Path, string Text, ArchitectureSourceFileVersion Version);
 }

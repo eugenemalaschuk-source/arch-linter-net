@@ -384,6 +384,76 @@ public sealed partial class SourceParsingReuseTests
     }
 
 
+    [Test]
+    public void SameTimestampSizeChangeBetweenProjects_IsSeenBySecondProject()
+    {
+        string root = Path.Combine(_repositoryRoot, "size-change-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
+            File.WriteAllText(Path.Combine(root, "First.csproj"), ProjectFile("First"));
+            File.WriteAllText(Path.Combine(root, "Second.csproj"), ProjectFile("Second"));
+            File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
+            File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
+
+            MutateKeepingTimestampFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real,
+                Path.Combine(root, "Second.csproj"),
+                assemblyInfo,
+                FriendSource("Much.Longer.New.Friend"),
+                stableVersion);
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("First.csproj", "Second.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+            Assert.That(
+                discovery.DiscoveredProjects.Single(project => project.AssemblyName == "First")
+                    .FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["Old.Friend"]));
+            Assert.That(
+                discovery.DiscoveredProjects.Single(project => project.AssemblyName == "Second")
+                    .FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["Much.Longer.New.Friend"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public void SameTimestampSizeChangeDuringInventory_IsRetried()
+    {
+        string root = Path.Combine(_repositoryRoot, "size-change-read-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime stableVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string assemblyInfo = Path.Combine(root, "AssemblyInfo.cs");
+            File.WriteAllText(Path.Combine(root, "Sample.csproj"), ProjectFile("Sample"));
+            File.WriteAllText(assemblyInfo, FriendSource("Old.Friend"));
+            File.SetLastWriteTimeUtc(assemblyInfo, stableVersion);
+
+            MutateOnReadKeepingTimestampFileSystem fileSystem = new(
+                ArchitectureFileSystem.Real,
+                assemblyInfo,
+                FriendSource("New.Longer.Friend"),
+                stableVersion);
+            ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
+                CreateDocument("Sample.csproj"), root, resolveAssemblyOutputs: false,
+                benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
+
+            Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),
+                Is.EqualTo(["New.Longer.Friend"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static IReadOnlyList<string> ReadFriends(ArchitectureSourceTextCache cache)
     {
         string text = cache.GetOrRead($"{_repositoryRoot}/AssemblyInfo.cs");
@@ -468,4 +538,50 @@ public sealed partial class SourceParsingReuseTests
             """;
     }
 
+
+    private sealed class MutateKeepingTimestampFileSystem(
+        IArchitectureFileSystem inner, string targetProject, string sourcePath, string newContent, DateTime preservedTime)
+        : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private bool _mutated;
+
+        public override bool FileExists(string path)
+        {
+            if (!_mutated
+                && string.Equals(
+                    NormalizeTestPath(path), NormalizeTestPath(targetProject), StringComparison.OrdinalIgnoreCase))
+            {
+                _mutated = true;
+                File.WriteAllText(sourcePath, newContent);
+                File.SetLastWriteTimeUtc(sourcePath, preservedTime);
+            }
+
+            return base.FileExists(path);
+        }
+    }
+
+    private sealed class MutateOnReadKeepingTimestampFileSystem(
+        IArchitectureFileSystem inner, string sourcePath, string newContent, DateTime preservedTime)
+        : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private bool _changed;
+
+        public override string ReadAllText(string path)
+        {
+            if (!_changed
+                && string.Equals(
+                    NormalizeTestPath(path), NormalizeTestPath(sourcePath), StringComparison.OrdinalIgnoreCase))
+            {
+                _changed = true;
+                File.WriteAllText(sourcePath, newContent);
+                File.SetLastWriteTimeUtc(sourcePath, preservedTime);
+            }
+
+            return base.ReadAllText(path);
+        }
+    }
 }
