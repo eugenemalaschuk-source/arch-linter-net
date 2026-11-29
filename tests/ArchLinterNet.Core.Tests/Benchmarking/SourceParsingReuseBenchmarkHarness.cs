@@ -306,6 +306,13 @@ public sealed class SourceParsingReuseBenchmarkHarness
                         "Every generated source declaration must be present in the cached session.");
                     Assert.That(cachedDeclarations.Select(item => item.SourcePath).Distinct().Count(),
                         Is.EqualTo(FileCount));
+                    Assert.That(cachedDeclarations.Select(item => item.AssemblyName).Distinct().Count(),
+                        Is.EqualTo(1));
+                    Assert.That(cachedDeclarations.Any(item => item.TypeKind == ArchitectureTypeKind.Class),
+                        Is.True);
+                    Assert.That(cachedDeclarations.Any(item => item.IsPartial || item.IsAbstract),
+                        Is.False);
+                    Assert.That(cachedDeclarations.Min(item => item.SourceLine), Is.EqualTo(1));
                     TestContext.Out.WriteLine(
                         $"shape=full-pipeline-parity; baseline_declared_type_facts={baselineFactCount}; " +
                         $"matched_source_declarations={cachedDeclarations.Length}");
