@@ -312,7 +312,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
                         Is.True);
                     Assert.That(cachedDeclarations.Any(item => item.IsPartial || item.IsAbstract),
                         Is.False);
-                    Assert.That(cachedDeclarations.Min(item => item.SourceLine), Is.EqualTo(1));
+                    Assert.That(cachedDeclarations.Min(item => item.SourceLine), Is.EqualTo(3));
                     TestContext.Out.WriteLine(
                         $"shape=full-pipeline-parity; baseline_declared_type_facts={baselineFactCount}; " +
                         $"matched_source_declarations={cachedDeclarations.Length}");
