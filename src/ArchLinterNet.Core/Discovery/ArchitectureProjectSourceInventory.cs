@@ -118,7 +118,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         {
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileEnumerated();
             string sourceText = ReadSourceText(file.Path);
-            checksums.Add(new ContentStamp(file.Path, Checksum(sourceText)));
+            checksums.Add(new ContentStamp(file.Path, ComputeChecksum(sourceText)));
             _benchmarkWorkObserver?.RecordFriendAssemblySourceFileParse();
             friendAssemblies.AddRange(
                 ArchitectureProjectFileParser.ParseSourceFriendAssembliesFromText(file.Path, sourceText));
@@ -142,7 +142,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
                                  && ReferenceEquals(_sourceTextCache.FileSystem, _fileSystem)
                 ? _sourceTextCache.ReadUncached(stamp.Path)
                 : _fileSystem.ReadAllText(stamp.Path);
-            if (!string.Equals(stamp.Checksum, Checksum(currentText), StringComparison.Ordinal))
+            if (!string.Equals(stamp.Checksum, ComputeChecksum(currentText), StringComparison.Ordinal))
             {
                 return false;
             }
@@ -151,7 +151,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         return true;
     }
 
-    private static string Checksum(string text)
+    private static string ComputeChecksum(string text)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }

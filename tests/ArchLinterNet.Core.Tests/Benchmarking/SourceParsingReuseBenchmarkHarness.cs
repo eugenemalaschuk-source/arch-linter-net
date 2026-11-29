@@ -184,13 +184,17 @@ public sealed class SourceParsingReuseBenchmarkHarness
     [CancelAfter(600_000)]
     public void MeasureFullPipelineWithCache()
     {
-        const int FileCount = 2000;
+        const int FileCount = 9000;
         string root = Path.Combine(Path.GetTempPath(), "arch-linter-full-pipeline-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            File.WriteAllText(Path.Combine(root, "Sample.csproj"),
-                ProjectFile(typeof(SourceParsingReuseBenchmarkHarness).Assembly.GetName().Name!));
+            string assemblyName = typeof(SourceParsingReuseBenchmarkHarness).Assembly.GetName().Name!;
+            for (int projectIndex = 1; projectIndex <= 10; projectIndex++)
+            {
+                File.WriteAllText(Path.Combine(root, $"Project{projectIndex:00}.csproj"), ProjectFile(assemblyName));
+            }
+
             File.WriteAllText(
                 Path.Combine(root, "AssemblyInfo.cs"),
                 "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Full.Pipeline.Friend\")]");
@@ -203,12 +207,22 @@ public sealed class SourceParsingReuseBenchmarkHarness
 
             ArchitectureContractDocument document = new()
             {
-                Analysis = new ArchitectureAnalysisConfiguration { Projects = ["Sample.csproj"] },
+                Analysis = new ArchitectureAnalysisConfiguration
+                {
+                    Projects = Enumerable.Range(1, 10).Select(index => $"Project{index:00}.csproj").ToList(),
+                },
             };
             BenchmarkWorkObserver observer = new();
             using ArchitectureSourceTextCache cache = new();
+            long heapBefore = GC.GetTotalMemory(forceFullCollection: true);
+            using HeapPeakSampler peakSampler = new();
+            long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+
             ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService().ResolveAndApply(
                 document, root, resolveAssemblyOutputs: false, observer, cache, CancellationToken.None);
+            long discoveryFriendReads = observer.FriendAssemblySourceFileReads;
+            long discoveryVerificationReads = observer.FriendAssemblySourceVerificationReads;
+            long discoveryMisses = observer.SourceTextCacheMisses;
 
             ArchitectureAnalysisContext context = new(
                 root, [typeof(SourceParsingReuseBenchmarkHarness).Assembly], [], [], projectDiscovery: discovery)
@@ -219,11 +233,10 @@ public sealed class SourceParsingReuseBenchmarkHarness
 
             try
             {
-                long heapBefore = GC.GetTotalMemory(forceFullCollection: true);
-                using HeapPeakSampler peakSampler = new();
-                long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
                 ArchitectureAnalysisSession session = new(context, document, null, false, null);
                 int factCount = session.SourceFileFactIndex.AllFacts.Count;
+                long factReads = observer.SourceFactSourceFileReads;
+                long hitsAfterFacts = observer.SourceTextCacheHits;
                 session.MethodBodyPreparationCache.Prepare(
                     root,
                     new ArchitectureLayer { Namespace = "Sample.Space" },
@@ -237,10 +250,11 @@ public sealed class SourceParsingReuseBenchmarkHarness
                 long heapAfter = GC.GetTotalMemory(forceFullCollection: true);
 
                 TestContext.Out.WriteLine(
-                    $"shape=full-pipeline; files={FileCount}; " +
-                    $"friend_reads={observer.FriendAssemblySourceFileReads}; " +
-                    $"verification_reads={observer.FriendAssemblySourceVerificationReads}; " +
-                    $"source_fact_reads={observer.SourceFactSourceFileReads}; " +
+                    $"shape=full-pipeline; files={FileCount}; projects=10; " +
+                    $"discovery_friend_reads={discoveryFriendReads}; " +
+                    $"discovery_verification_reads={discoveryVerificationReads}; " +
+                    $"discovery_cache_misses={discoveryMisses}; " +
+                    $"source_fact_reads={factReads}; hits_after_facts={hitsAfterFacts}; " +
                     $"source_fact_parses={observer.SourceFactFileParses}; " +
                     $"method_body_reads={observer.MethodBodySourceFileReads}; " +
                     $"method_body_parses={observer.MethodBodySyntaxTreeParseCalls}; " +
@@ -250,6 +264,24 @@ public sealed class SourceParsingReuseBenchmarkHarness
                     $"retained_heap_delta_bytes={Math.Max(0, heapAfter - heapBefore)}; " +
                     $"declared_type_facts={factCount}; friend_assemblies=" +
                     $"{discovery.DiscoveredProjects.Sum(project => project.FriendAssemblies.Count)}");
+
+                ArchitectureAnalysisContext baselineContext = new(
+                    root, [typeof(SourceParsingReuseBenchmarkHarness).Assembly], [], [], projectDiscovery: discovery)
+                {
+                    BenchmarkWorkObserver = null,
+                };
+                try
+                {
+                    ArchitectureAnalysisSession baselineSession = new(baselineContext, document, null, false, null);
+                    int baselineFactCount = baselineSession.SourceFileFactIndex.AllFacts.Count;
+                    Assert.That(baselineFactCount, Is.EqualTo(factCount));
+                    TestContext.Out.WriteLine(
+                        $"shape=full-pipeline-parity; baseline_declared_type_facts={baselineFactCount}");
+                }
+                finally
+                {
+                    baselineContext.Dispose();
+                }
             }
             finally
             {
