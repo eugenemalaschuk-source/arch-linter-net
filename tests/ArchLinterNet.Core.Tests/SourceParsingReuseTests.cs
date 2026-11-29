@@ -300,8 +300,9 @@ public sealed partial class SourceParsingReuseTests
                     observer);
 
                 Assert.That(preparation.SourceFilePaths, Is.Not.Empty);
-                Assert.That(observer.MethodBodySourceFileReads, Is.Zero,
-                    "Method-body inventory must reuse the same run-scoped text.");
+                // The namespace gate keeps its original ReadLines call per candidate; the text
+                // snapshot itself is a cache hit, so no second physical read is added.
+                Assert.That(observer.MethodBodySourceFileReads, Is.EqualTo(2));
                 Assert.That(observer.MethodBodySyntaxTreeParseCalls, Is.GreaterThan(0));
                 Assert.That(observer.SourceTextCacheHits, Is.GreaterThan(0));
                 Assert.That(discovery.DiscoveredProjects.Single().FriendAssemblies.Select(friend => friend.AssemblyName),

@@ -202,15 +202,16 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
                 string sourceText;
                 if (sourceTextCache is not null && ReferenceEquals(sourceTextCache.FileSystem, fileSystem))
                 {
+                    // Keep the original two-step error contract: a read failure while checking the
+                    // namespace skips the file, while a failure after a namespace match propagates.
+                    // The cache still removes the second physical read for matching files.
+                    benchmarkWorkObserver?.RecordMethodBodySourceFileRead();
+                    if (!FileContainsNamespace(filePath, layer, fileSystem)) continue;
+
                     sourceText = sourceTextCache.GetOrRead(
                         filePath,
                         benchmarkWorkObserver,
                         () => benchmarkWorkObserver?.RecordMethodBodySourceFileRead());
-
-                    // The shared-text path reads once and checks the namespace from the same
-                    // snapshot. Without a run-scoped cache the historical two-read contract is
-                    // preserved so unreadable-input behavior stays identical.
-                    if (!TextContainsNamespace(sourceText, layer)) continue;
                 }
                 else
                 {
@@ -230,23 +231,7 @@ internal sealed class ArchitectureSourceScanner : IArchitectureSourceScanner
         return result;
     }
 
-    private static bool TextContainsNamespace(string sourceText, ArchitectureLayer layer)
-    {
-        using StringReader reader = new(sourceText);
-        return LinesContainNamespace(ReadLines(reader), layer);
-    }
-
-    private static IEnumerable<string> ReadLines(TextReader reader)
-    {
-        while (reader.ReadLine() is { } line)
-        {
-            yield return line;
-        }
-    }
-
-    // Both the file-system path and the shared-text path use this exact line rule. StringReader
-    // and StreamReader recognise the same LF/CRLF/CR terminators, so caching text cannot change
-    // which files are considered part of a namespace layer.
+    // The single namespace rule used by the cached and uncached scanner paths.
     private static bool LinesContainNamespace(IEnumerable<string> lines, ArchitectureLayer layer)
     {
         foreach (string line in lines)

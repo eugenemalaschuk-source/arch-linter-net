@@ -182,9 +182,16 @@ public sealed partial class SourceParsingReuseTests
             "The source change must reach the stale-output check, not just the friend facts.");
     }
 
-    private abstract class DelegatingFileSystem : IArchitectureFileSystem
+    private abstract class DelegatingFileSystem : IArchitectureFileSystem, IArchitectureSourceFileVersionProvider
     {
         protected abstract IArchitectureFileSystem Inner { get; }
+
+        public ArchitectureSourceFileVersion GetVersion(string path)
+        {
+            return Inner is IArchitectureSourceFileVersionProvider provider
+                ? provider.GetVersion(path)
+                : ArchitectureSourceFileVersion.Read(Inner, path);
+        }
 
         public virtual bool FileExists(string path)
         {

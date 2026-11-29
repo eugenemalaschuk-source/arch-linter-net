@@ -2,9 +2,17 @@ using ArchLinterNet.Core.IO.Abstractions;
 
 namespace ArchLinterNet.Core.IO;
 
-public sealed class ArchitectureFileSystem : IArchitectureFileSystem, IArchitectureEvidenceFileSystem
+public sealed class ArchitectureFileSystem : IArchitectureFileSystem, IArchitectureEvidenceFileSystem,
+    IArchitectureSourceFileVersionProvider
 {
     public static readonly ArchitectureFileSystem Real = new();
+
+    ArchitectureSourceFileVersion IArchitectureSourceFileVersionProvider.GetVersion(string path)
+    {
+        // One metadata operation supplies both parts of the version.
+        FileInfo info = new(path);
+        return new ArchitectureSourceFileVersion(info.LastWriteTimeUtc, info.Exists ? info.Length : -1);
+    }
 
     public Stream OpenRead(string path)
     {

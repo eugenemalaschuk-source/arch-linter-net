@@ -123,7 +123,7 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
     }
 
     [Test]
-    public void SourceInventory_InitialReadFailureOutsideNamespace_FailsClosedWithCache()
+    public void SourceInventory_InitialReadFailureOutsideNamespace_IsSkippedWithAndWithoutCache()
     {
         NamespaceMismatchFailingFileSystem fileSystem = new();
         ArchitectureLayer layer = new()
@@ -137,17 +137,11 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
                 benchmarkWorkObserver: null),
             Is.Empty, "The original line-based path skips an unreadable file outside the layer.");
 
-        // The shared-text path reads once before applying the namespace gate, so it intentionally
-        // fails closed for either kind of read failure.
         ArchitectureSourceTextCache cache = new(fileSystem);
-        Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
-            repositoryRoot,
-            layer,
-            ["src"],
-            fileSystem,
-            CancellationToken.None,
-            benchmarkWorkObserver: null,
-            sourceTextCache: cache));
+        Assert.That(ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+                repositoryRoot, layer, ["src"], fileSystem, CancellationToken.None,
+                benchmarkWorkObserver: null, sourceTextCache: cache),
+            Is.Empty, "The cached path must keep the same early-read-failure behavior.");
     }
 
     private sealed class NamespaceMismatchFailingFileSystem : IArchitectureFileSystem
