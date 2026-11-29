@@ -105,6 +105,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             _fileSystem.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
                 .Where(file => !ArchitectureProjectFileParser.IsUnderBuildOutputDirectory(directory, file))
                 .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(file => file, StringComparer.Ordinal)
                 .Select(file => new FileStamp(file, ArchitectureSourceFileVersion.Read(_fileSystem, file)))
                 .ToArray());
     }

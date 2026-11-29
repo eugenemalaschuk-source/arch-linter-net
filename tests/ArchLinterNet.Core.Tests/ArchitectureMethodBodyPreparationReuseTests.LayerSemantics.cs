@@ -144,6 +144,71 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             Is.Empty, "The cached path must keep the same early-read-failure behavior.");
     }
 
+    [Test]
+    public void SourceInventory_NamespaceReadFailure_IsSkippedWithAndWithoutCache()
+    {
+        NamespaceReadFailingFileSystem fileSystem = new();
+        ArchitectureLayer layer = new()
+        {
+            Namespace = "ArchLinterNet.Core.Tests.MethodBodyPreparationTargets.Consumer",
+        };
+        string repositoryRoot = Path.Combine(Path.GetTempPath(), "arch-linter-method-body-lines-failure");
+
+        Assert.That(ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+                repositoryRoot, layer, ["src"], fileSystem, CancellationToken.None,
+                benchmarkWorkObserver: null),
+            Is.Empty);
+
+        ArchitectureSourceTextCache cache = new(fileSystem);
+        Assert.That(ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+                repositoryRoot, layer, ["src"], fileSystem, CancellationToken.None,
+                benchmarkWorkObserver: null, sourceTextCache: cache),
+            Is.Empty, "An IOException while checking the namespace skips the file in both modes.");
+    }
+
+    private sealed class NamespaceReadFailingFileSystem : IArchitectureFileSystem
+    {
+        public bool FileExists(string path)
+        {
+            return false;
+        }
+
+        public string ReadAllText(string path)
+        {
+            return "namespace ArchLinterNet.Core.Tests.MethodBodyPreparationTargets.Consumer;";
+        }
+
+        public IEnumerable<string> ReadLines(string path)
+        {
+            throw new IOException("Injected namespace read failure.");
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return true;
+        }
+
+        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
+        {
+            return [Path.Combine(path, "ReadFailure.cs")];
+        }
+
+        public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption)
+        {
+            return [];
+        }
+
+        public DateTime GetLastWriteTimeUtc(string path)
+        {
+            return DateTime.UnixEpoch;
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return Path.GetTempPath();
+        }
+    }
+
     private sealed class NamespaceMismatchFailingFileSystem : IArchitectureFileSystem
     {
         public bool FileExists(string path)

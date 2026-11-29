@@ -182,6 +182,34 @@ public sealed partial class SourceParsingReuseTests
             "The source change must reach the stale-output check, not just the friend facts.");
     }
 
+    [Test]
+    public void UnchangedDirectoryWithAlternatingEnumerationOrder_KeepsOneSnapshot()
+    {
+        if (!IsCaseSensitiveFileSystem(Path.GetTempPath()))
+            Assert.Ignore("Case-only file names are not distinct on this file system.");
+
+        string root = Path.Combine(Path.GetTempPath(), "arch-linter-fingerprint-order-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "Type.cs"), "namespace Sample; class A { }");
+            File.WriteAllText(Path.Combine(root, "type.cs"), "namespace Sample; class B { }");
+
+            AlternatingEnumerationFileSystem fileSystem = new(ArchitectureFileSystem.Real);
+            using ArchitectureProjectSourceInventory inventory = new(fileSystem, sourceTextCache: null,
+                benchmarkWorkObserver: null);
+            ArchitectureProjectSourceSnapshot first = inventory.BeginProject(root);
+            ArchitectureProjectSourceSnapshot second = inventory.BeginProject(root);
+
+            Assert.That(second, Is.SameAs(first), "Enumeration order must not invalidate an unchanged directory.");
+            Assert.That(second.FriendAssemblies, Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private abstract class DelegatingFileSystem : IArchitectureFileSystem, IArchitectureSourceFileVersionProvider
     {
         protected abstract IArchitectureFileSystem Inner { get; }
@@ -216,7 +244,7 @@ public sealed partial class SourceParsingReuseTests
             return Inner.DirectoryExists(path);
         }
 
-        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
+        public virtual IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
         {
             return Inner.EnumerateFiles(path, searchPattern, searchOption);
         }
@@ -365,6 +393,24 @@ public sealed partial class SourceParsingReuseTests
             }
 
             return base.ReadAllText(path);
+        }
+    }
+
+    private sealed class AlternatingEnumerationFileSystem(IArchitectureFileSystem inner) : DelegatingFileSystem
+    {
+        protected override IArchitectureFileSystem Inner => inner;
+
+        private int _enumerations;
+
+        public override IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
+        {
+            string[] files = base.EnumerateFiles(path, searchPattern, searchOption).ToArray();
+            if (Interlocked.Increment(ref _enumerations) % 2 == 0)
+            {
+                Array.Reverse(files);
+            }
+
+            return files;
         }
     }
 }

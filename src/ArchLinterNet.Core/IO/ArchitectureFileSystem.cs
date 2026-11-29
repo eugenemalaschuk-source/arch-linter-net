@@ -2,14 +2,14 @@ using ArchLinterNet.Core.IO.Abstractions;
 
 namespace ArchLinterNet.Core.IO;
 
-public sealed class ArchitectureFileSystem : IArchitectureFileSystem, IArchitectureEvidenceFileSystem,
-    IArchitectureSourceFileVersionProvider
+public sealed class ArchitectureFileSystem : IArchitectureFileSystem, IArchitectureEvidenceFileSystem
 {
     public static readonly ArchitectureFileSystem Real = new();
 
-    ArchitectureSourceFileVersion IArchitectureSourceFileVersionProvider.GetVersion(string path)
+    // Internal implementation detail: one metadata operation supplies both parts of the version
+    // without adding a new interface to this public type's API surface.
+    internal ArchitectureSourceFileVersion GetVersion(string path)
     {
-        // One metadata operation supplies both parts of the version.
         FileInfo info = new(path);
         return new ArchitectureSourceFileVersion(info.LastWriteTimeUtc, info.Exists ? info.Length : -1);
     }
