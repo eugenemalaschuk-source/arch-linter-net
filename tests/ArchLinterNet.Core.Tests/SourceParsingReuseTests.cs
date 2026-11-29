@@ -3,7 +3,6 @@ using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Execution;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
-using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
 using ArchLinterNet.Core.Scanning;
 using NUnit.Framework;
@@ -13,7 +12,7 @@ namespace ArchLinterNet.Core.Tests;
 // Deterministic work/semantic assertions for issue #1132. Timing and allocation evidence lives in
 // Benchmarking/SourceParsingReuseBenchmarkHarness.cs; these tests never depend on wall-clock time.
 [TestFixture]
-public sealed class SourceParsingReuseTests
+public sealed partial class SourceParsingReuseTests
 {
     // Absolute and platform-neutral: Path.GetFullPath must round-trip the paths stored in the
     // in-memory file system on Windows as well as on Unix.
@@ -82,7 +81,7 @@ public sealed class SourceParsingReuseTests
         Assert.That(observer.FriendAssemblySourceFileParses, Is.EqualTo(4));
         Assert.That(discovery.DiscoveredProjects.Select(project =>
                 project.FriendAssemblies.Single().AssemblyName),
-            Is.EquivalentTo(new[] { "First.Friend", "Second.Friend" }));
+            Is.EquivalentTo(["First.Friend", "Second.Friend"]));
     }
 
     [Test]
@@ -101,9 +100,9 @@ public sealed class SourceParsingReuseTests
         ArchitectureDiscoveredProject root = discovery.DiscoveredProjects.Single(project => project.AssemblyName == "Root");
         ArchitectureDiscoveredProject child = discovery.DiscoveredProjects.Single(project => project.AssemblyName == "Child");
         Assert.That(root.FriendAssemblies.Select(friend => friend.AssemblyName),
-            Is.EquivalentTo(new[] { "Root.Friend", "Child.Friend" }));
+            Is.EquivalentTo(["Root.Friend", "Child.Friend"]));
         Assert.That(child.FriendAssemblies.Select(friend => friend.AssemblyName),
-            Is.EqualTo(new[] { "Child.Friend" }));
+            Is.EqualTo(["Child.Friend"]));
     }
 
     [Test]
@@ -128,8 +127,8 @@ public sealed class SourceParsingReuseTests
             "Friend discovery uses default options and must not activate a condition set symbol.");
         Assert.That(observer.FriendAssemblySourceFileParses, Is.EqualTo(1));
 
-        var withSymbol = ArchitectureDeclaredTypeParser.ParseSourceText(ConditionalSource, ["CUSTOM_SYMBOL"], observer);
-        var withoutSymbol = ArchitectureDeclaredTypeParser.ParseSourceText(ConditionalSource, null, observer);
+        IReadOnlyList<ArchitectureDeclaredTypeParser.ParsedTypeInfo> withSymbol = ArchitectureDeclaredTypeParser.ParseSourceText(ConditionalSource, ["CUSTOM_SYMBOL"], observer);
+        IReadOnlyList<ArchitectureDeclaredTypeParser.ParsedTypeInfo> withoutSymbol = ArchitectureDeclaredTypeParser.ParseSourceText(ConditionalSource, null, observer);
         Assert.That(withSymbol.Select(type => type.FullTypeName), Does.Contain("Conditional.ConditionalType"));
         Assert.That(withoutSymbol.Select(type => type.FullTypeName), Does.Contain("Conditional.DefaultType"));
         Assert.That(observer.SourceFactFileParses, Is.EqualTo(2));
@@ -164,14 +163,14 @@ public sealed class SourceParsingReuseTests
         using ArchitectureSourceTextCache firstRunCache = new(fileSystem);
         BenchmarkWorkObserver firstObserver = new();
         Discover(fileSystem, firstObserver, firstRunCache, "Sample.csproj");
-        Assert.That(ReadFriends(fileSystem, firstRunCache), Is.EqualTo(new[] { "First.Friend" }));
+        Assert.That(ReadFriends(firstRunCache), Is.EqualTo(["First.Friend"]));
 
         AddFile(fileSystem, assemblyInfoPath, FriendSource("Second.Friend"));
 
         using ArchitectureSourceTextCache secondRunCache = new(fileSystem);
         BenchmarkWorkObserver secondObserver = new();
         Discover(fileSystem, secondObserver, secondRunCache, "Sample.csproj");
-        Assert.That(ReadFriends(fileSystem, secondRunCache), Is.EqualTo(new[] { "Second.Friend" }));
+        Assert.That(ReadFriends(secondRunCache), Is.EqualTo(["Second.Friend"]));
         Assert.That(secondObserver.FriendAssemblySourceFileReads, Is.EqualTo(1));
     }
 
@@ -196,7 +195,7 @@ public sealed class SourceParsingReuseTests
                 Assert.That(cache.GetOrRead(third), Is.EqualTo("ABCDEFGHIJ"));
                 Assert.That(cache.RetainedCharacters, Is.LessThanOrEqualTo(20));
                 Assert.That(cache.TryGet(first, out _), Is.False, "The oldest entry must be evicted within the budget.");
-                Assert.That(cache.TryGet(third, out string? retained), Is.True);
+                Assert.That(cache.TryGet(third, out string retained), Is.True);
                 Assert.That(retained, Is.EqualTo("ABCDEFGHIJ"));
             }
 
@@ -335,12 +334,12 @@ public sealed class SourceParsingReuseTests
             ArchitectureLayer layer = new() { Namespace = "Sample.Space" };
 
             IReadOnlyList<string> direct = ArchitectureSourceScanner.FindMatchingSourceFileInputs(
-                    root, layer, ["src"], ArchitectureFileSystem.Real, CancellationToken.None, null, null)
-                .Select(file => System.IO.Path.GetFileName(file.Path)).ToArray();
+                    root, layer, ["src"], ArchitectureFileSystem.Real, CancellationToken.None, benchmarkWorkObserver: null)
+                .Select(file => Path.GetFileName(file.Path)).ToArray();
             using ArchitectureSourceTextCache cache = new();
             IReadOnlyList<string> cached = ArchitectureSourceScanner.FindMatchingSourceFileInputs(
                     root, layer, ["src"], ArchitectureFileSystem.Real, CancellationToken.None, null, cache)
-                .Select(file => System.IO.Path.GetFileName(file.Path)).ToArray();
+                .Select(file => Path.GetFileName(file.Path)).ToArray();
 
             Assert.That(cached, Is.EqualTo(direct), caseName);
         }
@@ -376,7 +375,7 @@ public sealed class SourceParsingReuseTests
             Assert.That(observer.FriendAssemblySourceDirectoriesEnumerated, Is.EqualTo(2));
             Assert.That(discovery.DiscoveredProjects.Select(project =>
                     project.FriendAssemblies.Single().AssemblyName),
-                Is.EquivalentTo(new[] { "Domain.Friend", "domain.Friend" }));
+                Is.EquivalentTo(["Domain.Friend", "domain.Friend"]));
         }
         finally
         {
@@ -384,127 +383,8 @@ public sealed class SourceParsingReuseTests
         }
     }
 
-    [Test]
-    public void SnapshotChangedDuringRead_IsNotCached()
-    {
-        FakeArchitectureFileSystem inner = CreateFileSystem();
-        string path = $"{_repositoryRoot}/Type.cs";
-        DateTime firstVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        DateTime secondVersion = firstVersion.AddMinutes(1);
-        inner.AddFile(path, "first", firstVersion);
-        MutatingReadFileSystem fileSystem = new(inner, path, "second", secondVersion);
 
-        using ArchitectureSourceTextCache cache = new(fileSystem);
-        BenchmarkWorkObserver observer = new();
-        Assert.That(cache.GetOrRead(path, observer), Is.EqualTo("second"));
-        Assert.That(observer.SourceTextCacheMisses, Is.EqualTo(2),
-            "The unstable first read must be retried instead of being published as a snapshot.");
-        Assert.That(cache.TryGet(path, out string? cached), Is.True);
-        Assert.That(cached, Is.EqualTo("second"));
-        Assert.That(cache.GetOrRead(path, observer), Is.EqualTo("second"));
-        Assert.That(observer.SourceTextCacheHits, Is.EqualTo(1));
-    }
-
-    [Test]
-    [CancelAfter(30_000)]
-    public void ConcurrentMisses_RevalidateRacedEntryAndServeCurrentText()
-    {
-        FakeArchitectureFileSystem inner = CreateFileSystem();
-        string path = $"{_repositoryRoot}/Type.cs";
-        DateTime firstVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        inner.AddFile(path, "first", firstVersion);
-        DelayedReadFileSystem fileSystem = new(inner, path);
-        using ArchitectureSourceTextCache cache = new(fileSystem);
-
-        Task<string> delayed = Task.Run(() => cache.GetOrRead(path));
-        Assert.That(fileSystem.FirstReadEntered.Wait(TimeSpan.FromSeconds(10)), Is.True);
-
-        // The second caller publishes a snapshot; a third change then makes that raced entry stale
-        // before the delayed caller reaches the cache lock.
-        inner.AddFile(path, "second", firstVersion.AddMinutes(1));
-        string second = cache.GetOrRead(path);
-        inner.AddFile(path, "third", firstVersion.AddMinutes(2));
-        fileSystem.ReleaseFirst.Set();
-
-        Assert.That(second, Is.EqualTo("second"));
-        Assert.That(delayed.GetAwaiter().GetResult(), Is.EqualTo("third"));
-        Assert.That(cache.TryGet(path, out string? final), Is.True);
-        Assert.That(final, Is.EqualTo("third"));
-    }
-
-    [Test]
-    public void ContinuouslyChangingFile_ThrowsInsteadOfServingUnconfirmedText()
-    {
-        FakeArchitectureFileSystem inner = CreateFileSystem();
-        string path = $"{_repositoryRoot}/Type.cs";
-        AddFile(inner, path, "v0");
-        AlwaysChangingReadFileSystem fileSystem = new(inner, path);
-        using ArchitectureSourceTextCache cache = new(fileSystem);
-
-        Assert.Throws<IOException>(() => cache.GetOrRead(path));
-        Assert.That(cache.TryGet(path, out _), Is.False);
-    }
-
-    [Test]
-    public void CacheLease_HandsOffTheDiscoverySnapshotExactlyOnce()
-    {
-        using ArchitectureSourceTextCache discoveryCache = new();
-        ArchitectureSourceTextCacheLease lease = new(discoveryCache);
-
-        Assert.That(lease.TakeOrCreate(), Is.SameAs(discoveryCache));
-        discoveryCache.Dispose();
-
-        // A later materialization (validation -> dispose -> graph/baseline-diff) must not receive
-        // the disposed instance, even when the same preparation object is reused.
-        using ArchitectureSourceTextCache firstReplacement = lease.TakeOrCreate();
-        using ArchitectureSourceTextCache secondReplacement = lease.TakeOrCreate();
-        Assert.That(firstReplacement, Is.Not.SameAs(discoveryCache));
-        Assert.That(secondReplacement, Is.Not.SameAs(firstReplacement));
-    }
-
-    [Test]
-    public void SourceChangedBetweenProjects_SecondProjectUsesFreshFactsAndStaleness()
-    {
-        FakeArchitectureFileSystem inner = CreateFileSystem();
-        DateTime sourceTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        DateTime outputTime = sourceTime.AddMinutes(10);
-        DateTime changedTime = sourceTime.AddMinutes(20);
-        string assemblyInfo = $"{_repositoryRoot}/AssemblyInfo.cs";
-        string secondProject = $"{_repositoryRoot}/Second.csproj";
-
-        inner.AddFile($"{_repositoryRoot}/First.csproj", ProjectFile("First"), sourceTime);
-        inner.AddFile(secondProject, ProjectFile("Second"), sourceTime);
-        inner.AddFile(assemblyInfo, FriendSource("First.Friend"), sourceTime);
-        inner.AddFile(
-            $"{_repositoryRoot}/bin/Debug/net10.0/First.dll", string.Empty, outputTime);
-        inner.AddFile(
-            $"{_repositoryRoot}/bin/Debug/net10.0/Second.dll", string.Empty, outputTime);
-
-        MutateOnSecondProjectFileSystem fileSystem = new(
-            inner, secondProject, assemblyInfo, FriendSource("Second.Friend"), changedTime);
-        ArchitectureContractDocument document = CreateDocument("First.csproj", "Second.csproj");
-        ProjectDiscoveryResult discovery = new ArchitectureProjectDiscoveryService(fileSystem).ResolveAndApply(
-            document, _repositoryRoot, resolveAssemblyOutputs: true,
-            benchmarkWorkObserver: null, sourceTextCache: null, CancellationToken.None);
-
-        ArchitectureDiscoveredProject first =
-            discovery.DiscoveredProjects.Single(project => project.AssemblyName == "First");
-        ArchitectureDiscoveredProject second =
-            discovery.DiscoveredProjects.Single(project => project.AssemblyName == "Second");
-        Assert.That(first.FriendAssemblies.Select(friend => friend.AssemblyName),
-            Is.EqualTo(new[] { "First.Friend" }));
-        Assert.That(second.FriendAssemblies.Select(friend => friend.AssemblyName),
-            Is.EqualTo(new[] { "Second.Friend" }));
-        Assert.That(discovery.Diagnostics.Any(diagnostic =>
-                diagnostic.Kind == "stale project build output" && diagnostic.Subject.Contains("Second.csproj")),
-            Is.True, "The second project must see the source change in the staleness check.");
-        Assert.That(discovery.Diagnostics.Any(diagnostic =>
-                diagnostic.Kind == "stale project build output" && diagnostic.Subject.Contains("First.csproj")),
-            Is.False);
-    }
-
-    private static IReadOnlyList<string> ReadFriends(
-        FakeArchitectureFileSystem fileSystem, ArchitectureSourceTextCache cache)
+    private static IReadOnlyList<string> ReadFriends(ArchitectureSourceTextCache cache)
     {
         string text = cache.GetOrRead($"{_repositoryRoot}/AssemblyInfo.cs");
         return ArchitectureProjectFileParser.ParseSourceFriendAssembliesFromText(
@@ -571,173 +451,21 @@ public sealed class SourceParsingReuseTests
         return fileSystem;
     }
 
-    private static string FriendSource(string friend) =>
-        $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend}\")]";
-
-    private static string ProjectFile(string assemblyName) =>
-        $"""
-        <Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup>
-            <TargetFramework>net10.0</TargetFramework>
-            <AssemblyName>{assemblyName}</AssemblyName>
-          </PropertyGroup>
-        </Project>
-        """;
-
-    private class DelegatingFileSystem(IArchitectureFileSystem inner) : IArchitectureFileSystem
+    private static string FriendSource(string friend)
     {
-        public virtual bool FileExists(string path) => inner.FileExists(path);
-
-        public virtual string ReadAllText(string path) => inner.ReadAllText(path);
-
-        public IEnumerable<string> ReadLines(string path) => inner.ReadLines(path);
-
-        public bool DirectoryExists(string path) => inner.DirectoryExists(path);
-
-        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption) =>
-            inner.EnumerateFiles(path, searchPattern, searchOption);
-
-        public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption) =>
-            inner.EnumerateDirectories(path, searchPattern, searchOption);
-
-        public DateTime GetLastWriteTimeUtc(string path) => inner.GetLastWriteTimeUtc(path);
-
-        public string GetCurrentDirectory() => inner.GetCurrentDirectory();
+        return $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend}\")]";
     }
 
-    private sealed class UnreadableSourceFileSystem(IArchitectureFileSystem inner, string unreadablePath)
-        : DelegatingFileSystem(inner)
+    private static string ProjectFile(string assemblyName)
     {
-        public override string ReadAllText(string path)
-        {
-            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(unreadablePath), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Simulated unreadable source file.");
-
-            return base.ReadAllText(path);
-        }
+        return $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <AssemblyName>{assemblyName}</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """;
     }
 
-    // Mutates the underlying file while the cache believes a read is in flight, so the bytes and
-    // the observed version disagree at the end of that read.
-    private sealed class MutatingReadFileSystem : DelegatingFileSystem
-    {
-        private readonly FakeArchitectureFileSystem _inner;
-        private readonly string _target;
-        private readonly string _replacement;
-        private readonly DateTime _replacementVersion;
-        private bool _changed;
-
-        public MutatingReadFileSystem(
-            FakeArchitectureFileSystem inner, string target, string replacement, DateTime replacementVersion)
-            : base(inner)
-        {
-            _inner = inner;
-            _target = target;
-            _replacement = replacement;
-            _replacementVersion = replacementVersion;
-        }
-
-        public override string ReadAllText(string path)
-        {
-            if (!_changed && string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase))
-            {
-                _changed = true;
-                _inner.AddFile(path, _replacement, _replacementVersion);
-            }
-
-            return base.ReadAllText(path);
-        }
-    }
-
-    // Forces two overlapping cache misses. The first caller captures text before waiting; the
-    // second caller can therefore publish an entry that is stale by the time the first resumes.
-    private sealed class DelayedReadFileSystem : DelegatingFileSystem
-    {
-        private readonly string _target;
-        private int _readCount;
-
-        public DelayedReadFileSystem(IArchitectureFileSystem inner, string target) : base(inner)
-        {
-            _target = target;
-        }
-
-        public ManualResetEventSlim FirstReadEntered { get; } = new(false);
-
-        public ManualResetEventSlim ReleaseFirst { get; } = new(false);
-
-        public override string ReadAllText(string path)
-        {
-            string text = base.ReadAllText(path);
-            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase)
-                && Interlocked.Increment(ref _readCount) == 1)
-            {
-                FirstReadEntered.Set();
-                ReleaseFirst.Wait(TimeSpan.FromSeconds(10));
-            }
-
-            return text;
-        }
-    }
-
-    private sealed class AlwaysChangingReadFileSystem : DelegatingFileSystem
-    {
-        private readonly FakeArchitectureFileSystem _inner;
-        private readonly string _target;
-        private DateTime _version = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        public AlwaysChangingReadFileSystem(FakeArchitectureFileSystem inner, string target) : base(inner)
-        {
-            _inner = inner;
-            _target = target;
-        }
-
-        public override string ReadAllText(string path)
-        {
-            if (string.Equals(NormalizeTestPath(path), NormalizeTestPath(_target), StringComparison.OrdinalIgnoreCase))
-            {
-                _version = _version.AddMinutes(1);
-                _inner.AddFile(path, $"v{_version.Minute}", _version);
-            }
-
-            return base.ReadAllText(path);
-        }
-    }
-
-    private sealed class MutateOnSecondProjectFileSystem : DelegatingFileSystem
-    {
-        private readonly FakeArchitectureFileSystem _inner;
-        private readonly string _targetProject;
-        private readonly string _sourcePath;
-        private readonly string _newContent;
-        private readonly DateTime _newVersion;
-        private bool _mutated;
-
-        public MutateOnSecondProjectFileSystem(
-            FakeArchitectureFileSystem inner,
-            string targetProject,
-            string sourcePath,
-            string newContent,
-            DateTime newVersion)
-            : base(inner)
-        {
-            _inner = inner;
-            _targetProject = targetProject;
-            _sourcePath = sourcePath;
-            _newContent = newContent;
-            _newVersion = newVersion;
-        }
-
-        public override bool FileExists(string path)
-        {
-            if (!_mutated
-                && string.Equals(
-                    NormalizeTestPath(path), NormalizeTestPath(_targetProject), StringComparison.OrdinalIgnoreCase))
-            {
-                _mutated = true;
-                _inner.AddFile(_sourcePath, _newContent, _newVersion);
-            }
-
-            return base.FileExists(path);
-        }
-    }
 }

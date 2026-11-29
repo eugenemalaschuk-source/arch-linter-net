@@ -478,14 +478,14 @@ public sealed class ArchitectureRunnerSetupServicePreparationTests
                 },
             },
         };
-        var service = CreateService(discovery);
+        ArchitectureRunnerSetupService service = CreateService(discovery);
         var document = new ArchitectureContractDocument
         {
             Version = 1,
             Name = "Test",
             Analysis = new ArchitectureAnalysisConfiguration
             {
-                TargetAssemblies = new List<string> { "Root" },
+                TargetAssemblies = ["Root"],
             },
         };
 
@@ -512,9 +512,9 @@ public sealed class ArchitectureRunnerSetupServicePreparationTests
 
         // Two concurrent materializations of one preparation must each own a live cache.
         ArchitectureRunnerPreparation parallelPreparation = service.PrepareRunner(document, _policyPath);
-        Task<ArchitectureRunnerSetup> first =
+        var first =
             Task.Run(() => service.MaterializePreparedRunner(document, parallelPreparation));
-        Task<ArchitectureRunnerSetup> second =
+        var second =
             Task.Run(() => service.MaterializePreparedRunner(document, parallelPreparation));
         ArchitectureRunnerSetup[] setups = await Task.WhenAll(first, second);
         try

@@ -111,15 +111,22 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             CancellationToken.None,
             benchmarkWorkObserver: null));
 
-        using ArchitectureSourceTextCache cache = new(fileSystem);
-        Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
-            repositoryRoot,
-            layer,
-            ["src"],
-            fileSystem,
-            CancellationToken.None,
-            benchmarkWorkObserver: null,
-            sourceTextCache: cache));
+        ArchitectureSourceTextCache cache = new(fileSystem);
+        try
+        {
+            Assert.Throws<IOException>(() => ArchitectureSourceScanner.FindMatchingSourceFileInputs(
+                repositoryRoot,
+                layer,
+                ["src"],
+                fileSystem,
+                CancellationToken.None,
+                benchmarkWorkObserver: null,
+                sourceTextCache: cache));
+        }
+        finally
+        {
+            cache.Dispose();
+        }
     }
 
     private sealed class ReadAllTextFailingFileSystem : IArchitectureFileSystem

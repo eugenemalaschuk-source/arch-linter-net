@@ -281,13 +281,9 @@ public sealed class ArchitectureRunnerSetupService(
                 bool resolveAssemblyOutputs = string.Equals(mode, PublicApiResolutionMode, StringComparison.Ordinal)
                     || string.Equals(mode, PreparedCandidateResolutionMode, StringComparison.Ordinal)
                     || ShouldResolveAssemblyOutputs(document, mode, selectedContractIds);
-                if (loadPostBuildArtifacts)
-                {
-                    // Explicit target_assemblies normally keep discovery from probing project output.
-                    // After ensure-built, however, the freshly built project outputs are authoritative
-                    // for this snapshot and must be available to the isolated resolver below.
-                    resolveAssemblyOutputs = true;
-                }
+                // Post-build materialization makes freshly built outputs authoritative even when
+                // explicit target_assemblies would normally keep discovery from probing them.
+                resolveAssemblyOutputs = resolveAssemblyOutputs || loadPostBuildArtifacts;
 
                 ProjectDiscoveryResult discovery =
                     projectDiscoveryService is ArchitectureProjectDiscoveryService discoveryService

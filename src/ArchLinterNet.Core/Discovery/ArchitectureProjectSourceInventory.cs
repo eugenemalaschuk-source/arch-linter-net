@@ -14,6 +14,8 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
 {
     // Path identity must follow the host file system. On case-sensitive systems Domain and domain
     // are different directories; merging them would mix friend facts and write times.
+    private const int FingerprintAttempts = 3;
+
     private static readonly StringComparer _directoryComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -37,20 +39,32 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
     internal ArchitectureProjectSourceSnapshot BeginProject(string projectDirectory)
     {
         string key = Path.GetFullPath(projectDirectory);
-        DirectoryFingerprint fingerprint = ComputeFingerprint(key);
-        lock (_gate)
+        for (int attempt = 0; attempt < FingerprintAttempts; attempt++)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_directories.TryGetValue(key, out DirectoryInventory? existing)
-                && existing.Fingerprint.Equals(fingerprint))
+            DirectoryFingerprint before = ComputeFingerprint(key);
+            ArchitectureProjectSourceSnapshot snapshot;
+            lock (_gate)
             {
-                return existing.Snapshot;
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_directories.TryGetValue(key, out DirectoryInventory? existing)
+                    && existing.Fingerprint.Equals(before))
+                {
+                    snapshot = existing.Snapshot;
+                }
+                else
+                {
+                    snapshot = BuildDirectory(before).Snapshot;
+                    _directories[key] = new DirectoryInventory(before, snapshot);
+                }
             }
 
-            DirectoryInventory created = BuildDirectory(key, fingerprint);
-            _directories[key] = created;
-            return created.Snapshot;
+            // Re-validate after the sources were read and parsed. If anything changed in between,
+            // neither the friend facts nor the latest write time can be trusted for this project.
+            if (ComputeFingerprint(key).Equals(before)) return snapshot;
         }
+
+        throw new IOException(
+            $"Project source directory '{key}' changed during discovery; rerun the analysis.");
     }
 
     public void Dispose()
@@ -63,7 +77,7 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
         }
     }
 
-    private DirectoryInventory BuildDirectory(string directory, DirectoryFingerprint fingerprint)
+    private DirectoryInventory BuildDirectory(DirectoryFingerprint fingerprint)
     {
         _benchmarkWorkObserver?.RecordFriendAssemblySourceDirectoryEnumerated();
         var friendAssemblies = new List<ArchitectureDiscoveredFriendAssembly>();
@@ -111,23 +125,18 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
 
     private sealed record FileStamp(string Path, DateTime WriteTimeUtc);
 
-    private sealed class DirectoryFingerprint : IEquatable<DirectoryFingerprint>
+    private sealed class DirectoryFingerprint(IReadOnlyList<FileStamp> files) : IEquatable<DirectoryFingerprint>
     {
         public static DirectoryFingerprint Empty { get; } = new([]);
 
-        public DirectoryFingerprint(IReadOnlyList<FileStamp> files)
-        {
-            Files = files;
-        }
-
-        public IReadOnlyList<FileStamp> Files { get; }
+        public IReadOnlyList<FileStamp> Files => files;
 
         public bool Equals(DirectoryFingerprint? other)
         {
-            if (other is null || Files.Count != other.Files.Count) return false;
-            for (int index = 0; index < Files.Count; index++)
+            if (other is null || files.Count != other.Files.Count) return false;
+            for (int index = 0; index < files.Count; index++)
             {
-                FileStamp left = Files[index];
+                FileStamp left = files[index];
                 FileStamp right = other.Files[index];
                 if (!string.Equals(left.Path, right.Path, StringComparison.Ordinal)
                     || left.WriteTimeUtc != right.WriteTimeUtc)
@@ -139,12 +148,15 @@ internal sealed class ArchitectureProjectSourceInventory : IDisposable
             return true;
         }
 
-        public override bool Equals(object? obj) => obj is DirectoryFingerprint other && Equals(other);
+        public override bool Equals(object? obj)
+        {
+            return obj is DirectoryFingerprint other && Equals(other);
+        }
 
         public override int GetHashCode()
         {
             HashCode hash = new();
-            foreach (FileStamp file in Files)
+            foreach (FileStamp file in files)
             {
                 hash.Add(file.Path, StringComparer.Ordinal);
                 hash.Add(file.WriteTimeUtc);

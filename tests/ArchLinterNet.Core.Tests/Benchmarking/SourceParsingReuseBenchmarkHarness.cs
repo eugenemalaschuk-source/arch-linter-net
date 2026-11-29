@@ -5,7 +5,6 @@ using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Execution;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
-using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
 using ArchLinterNet.Core.Resolution;
 using Microsoft.CodeAnalysis.CSharp;
@@ -145,7 +144,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
     [CancelAfter(300_000)]
     public void MeasureOverBudgetCache()
     {
-        using SourcePreparationFixture fixture = SourcePreparationFixture.Create(
+        using var fixture = SourcePreparationFixture.Create(
             new Shape("over-budget", Directories: 1, ProjectsPerDirectory: 1, SourceFilesPerDirectory: 200));
         BenchmarkWorkObserver observer = new();
         using ArchitectureSourceTextCache cache = new(maxRetainedCharacters: 2048, maxEntries: 4);
@@ -219,19 +218,21 @@ public sealed class SourceParsingReuseBenchmarkHarness
         return Math.Max(0, after - before);
     }
 
-    private static string ProjectFile(string assemblyName) =>
-        $"""
-        <Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup>
-            <TargetFramework>net10.0</TargetFramework>
-            <AssemblyName>{assemblyName}</AssemblyName>
-          </PropertyGroup>
-        </Project>
-        """;
+    private static string ProjectFile(string assemblyName)
+    {
+        return $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <AssemblyName>{assemblyName}</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """;
+    }
 
     private static void MeasureShape(Shape shape)
     {
-        using SourcePreparationFixture fixture = SourcePreparationFixture.Create(shape);
+        using var fixture = SourcePreparationFixture.Create(shape);
         ArchitectureContractDocument document = fixture.CreateDocument();
 
         // Prime JIT and the operating-system file cache outside the reported samples.
@@ -275,7 +276,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
         GC.Collect();
         long heapBefore = GC.GetTotalMemory(forceFullCollection: true);
         long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
-        Stopwatch stopwatch = Stopwatch.StartNew();
+        var stopwatch = Stopwatch.StartNew();
         ProjectDiscoveryResult discovery = service.ResolveAndApply(
             document, repositoryRoot, resolveAssemblyOutputs: true, observer, CancellationToken.None);
         stopwatch.Stop();
@@ -366,7 +367,10 @@ public sealed class SourceParsingReuseBenchmarkHarness
 
         public long WriteTimeStats;
 
-        public bool FileExists(string path) => _inner.FileExists(path);
+        public bool FileExists(string path)
+        {
+            return _inner.FileExists(path);
+        }
 
         public string ReadAllText(string path)
         {
@@ -376,9 +380,15 @@ public sealed class SourceParsingReuseBenchmarkHarness
             return _inner.ReadAllText(path);
         }
 
-        public IEnumerable<string> ReadLines(string path) => _inner.ReadLines(path);
+        public IEnumerable<string> ReadLines(string path)
+        {
+            return _inner.ReadLines(path);
+        }
 
-        public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
+        public bool DirectoryExists(string path)
+        {
+            return _inner.DirectoryExists(path);
+        }
 
         public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
         {
@@ -389,7 +399,9 @@ public sealed class SourceParsingReuseBenchmarkHarness
         }
 
         public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption)
-            => _inner.EnumerateDirectories(path, searchPattern, searchOption);
+        {
+            return _inner.EnumerateDirectories(path, searchPattern, searchOption);
+        }
 
         public DateTime GetLastWriteTimeUtc(string path)
         {
@@ -397,7 +409,10 @@ public sealed class SourceParsingReuseBenchmarkHarness
             return _inner.GetLastWriteTimeUtc(path);
         }
 
-        public string GetCurrentDirectory() => _inner.GetCurrentDirectory();
+        public string GetCurrentDirectory()
+        {
+            return _inner.GetCurrentDirectory();
+        }
     }
 
     private sealed class SourcePreparationFixture : IDisposable
@@ -410,7 +425,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
 
         public string RepositoryRoot { get; }
 
-        public IReadOnlyList<string> ProjectPaths { get; }
+        private IReadOnlyList<string> ProjectPaths { get; }
 
         public static SourcePreparationFixture Create(Shape shape)
         {
@@ -424,7 +439,7 @@ public sealed class SourceParsingReuseBenchmarkHarness
                 {
                     string projectDirectory = shape.Directories == 1
                         ? root
-                        : Path.Combine(root, $"src", $"Group{directoryIndex:00}");
+                        : Path.Combine(root, "src", $"Group{directoryIndex:00}");
                     Directory.CreateDirectory(projectDirectory);
                     string sourceDirectory = Path.Combine(projectDirectory, "Source");
                     Directory.CreateDirectory(sourceDirectory);
