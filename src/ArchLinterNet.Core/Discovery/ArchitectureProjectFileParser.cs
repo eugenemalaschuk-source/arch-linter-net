@@ -181,7 +181,12 @@ internal sealed class ArchitectureProjectFileParser : IArchitectureProjectFilePa
     {
         if (!fileSystem.DirectoryExists(projectDirectory)) yield break;
 
-        foreach (string file in fileSystem.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
+        // Discovery's any-segment bin/obj rule excludes a whole subtree at the first matching
+        // directory. Ordering is re-established below, so pruning cannot change parser results.
+        foreach (string file in ExcludedSubtreeEnumeration.EnumerateFiles(
+                     projectDirectory, "*.cs",
+                     directory => IsUnderBuildOutputDirectory(projectDirectory, directory),
+                     fileSystem)
                      .Where(file => !IsUnderBuildOutputDirectory(projectDirectory, file))
                      .OrderBy(file => file, StringComparer.OrdinalIgnoreCase))
         {
