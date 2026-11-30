@@ -641,6 +641,12 @@ class _FakeGitHubApi:
 
 
 class BuildBaselineMainTests(unittest.TestCase):
+    def test_main_without_arguments_publishes_trusted_verdict(self):
+        with patch.object(gate, "publish", return_value=7) as publish:
+            exit_code = gate.main([])
+        publish.assert_called_once_with()
+        self.assertEqual(7, exit_code)
+
     def _run_main(self, payload: bytes):
         with tempfile.TemporaryDirectory() as temporary:
             (Path(temporary) / "tools" / "qodana").mkdir(parents=True)
