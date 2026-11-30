@@ -2,6 +2,7 @@ using System.Diagnostics;
 using ArchLinterNet.Cli.Abstractions;
 using ArchLinterNet.Cli.Commands;
 using ArchLinterNet.Cli.Commands.Baseline.Application;
+using ArchLinterNet.Cli.Commands.Validate.Application;
 using ArchLinterNet.Core.BuildState;
 using ArchLinterNet.Core.Change;
 using ArchLinterNet.Core.Model;
@@ -45,6 +46,9 @@ internal sealed class HealthCommandHandler(
               --change-snapshot <path>
                                       Write the canonical current change snapshot from this same
                                       immutable analysis session
+              --validation-gate <strict,audit>
+                                      Use strict,audit validation outcomes from this Health
+                                      snapshot as the process exit gate (requires --mode all)
               --base-context <path>    Base effective-policy context JSON (requires --current-context)
               --current-context <path> Current effective-policy context JSON (requires --base-context)
               --ensure-built           Build and receipt-verify before complete candidate collection
@@ -62,9 +66,9 @@ internal sealed class HealthCommandHandler(
         It does not calculate a score, publish badges, render pull requests, or emit SARIF.
 
         Exit codes:
-          0   Gate passed
-          1   Gate failed
-          2   Gate is unassessable, or arguments/contexts/policy/runtime are invalid
+          0   Selected gate passed (Health gate by default)
+          1   Selected gate failed
+          2   Selected gate is unassessable, or arguments/contexts/policy/runtime are invalid
         """;
 
     public int Execute(
@@ -73,7 +77,8 @@ internal sealed class HealthCommandHandler(
         IReadOnlyList<SarifEvidenceArtifactReference>? externalEvidenceArtifacts = null,
         SarifEvidenceAssessmentContext? externalEvidenceAssessmentContext = null,
         string? externalEvidenceParseError = null,
-        string? changeSnapshotOutput = null)
+        string? changeSnapshotOutput = null,
+        string? validationGate = null)
     {
         if (options.ShowHelp)
         {
@@ -87,6 +92,7 @@ internal sealed class HealthCommandHandler(
                 externalEvidenceArtifacts,
                 externalEvidenceParseError,
                 changeSnapshotOutput,
+                validationGate,
                 out (string Name, string? Path)[] profileDeclaredInputs))
         {
             return CliExitCodes.InvalidArgumentsOrRuntimeError;
@@ -116,6 +122,8 @@ internal sealed class HealthCommandHandler(
                 return CliExitCodes.InvalidArgumentsOrRuntimeError;
             }
 
+            int exitCode = ResolveExitCode(outcome, validationGate);
+
             console.Out.WriteLine(options.Format == "json"
                 ? runtime.FormatHealthAsJson(outcome)
                 : runtime.FormatHealthAsHuman(outcome));
@@ -132,10 +140,10 @@ internal sealed class HealthCommandHandler(
                 console,
                 fileSystem,
                 outcome.AnalysisCounters,
-                outcome.Gate switch
+                exitCode switch
                 {
-                    ArchitectureHealthGate.Pass => AnalysisProfileCompletionStatus.Success,
-                    ArchitectureHealthGate.Fail => AnalysisProfileCompletionStatus.ValidationFailure,
+                    CliExitCodes.Success => AnalysisProfileCompletionStatus.Success,
+                    CliExitCodes.ValidationFailure => AnalysisProfileCompletionStatus.ValidationFailure,
                     _ => AnalysisProfileCompletionStatus.PreparationFailure,
                 },
                 new AnalysisProfilePublicationOptions(
@@ -143,13 +151,7 @@ internal sealed class HealthCommandHandler(
                     timing is null ? null : CaptureMeasurements(allocatedBytesAtStart)),
                 profileTrustedInputs);
 
-            return outcome.Gate switch
-            {
-                ArchitectureHealthGate.Pass => CliExitCodes.Success,
-                ArchitectureHealthGate.Fail => CliExitCodes.ValidationFailure,
-                ArchitectureHealthGate.Unassessable => CliExitCodes.InvalidArgumentsOrRuntimeError,
-                _ => CliExitCodes.InvalidArgumentsOrRuntimeError,
-            };
+            return exitCode;
         }
         catch (OperationCanceledException)
         {
@@ -169,6 +171,7 @@ internal sealed class HealthCommandHandler(
         IReadOnlyList<SarifEvidenceArtifactReference>? externalEvidenceArtifacts,
         string? externalEvidenceParseError,
         string? changeSnapshotOutput,
+        string? validationGate,
         out (string Name, string? Path)[] profileDeclaredInputs)
     {
         profileDeclaredInputs = Array.Empty<(string Name, string? Path)>();
@@ -177,6 +180,11 @@ internal sealed class HealthCommandHandler(
             CliErrorOutputWriter.Write(
                 console, options.Format, "invalid-change-snapshot",
                 "--change-snapshot must name a non-empty file path.");
+            return false;
+        }
+
+        if (!TryValidateValidationGate(options, validationGate))
+        {
             return false;
         }
 
@@ -193,6 +201,58 @@ internal sealed class HealthCommandHandler(
 
         return TryValidateChangeSnapshotOutput(
             options, externalEvidenceArtifacts, changeSnapshotOutput);
+    }
+
+    private bool TryValidateValidationGate(
+        ArchitectureAnalysisCommandOptions options,
+        string? validationGate)
+    {
+        if (validationGate is null)
+        {
+            return true;
+        }
+
+        if (validationGate == "strict,audit" && options.Mode == "all")
+        {
+            return true;
+        }
+
+        CliErrorOutputWriter.Write(
+            console,
+            options.Format,
+            "invalid-validation-gate",
+            "--validation-gate supports only 'strict,audit' and requires --mode all.");
+        return false;
+    }
+
+    private static int ResolveExitCode(
+        ArchitectureHealthOutcome outcome,
+        string? validationGate)
+    {
+        if (validationGate is null)
+        {
+            return outcome.Gate switch
+            {
+                ArchitectureHealthGate.Pass => CliExitCodes.Success,
+                ArchitectureHealthGate.Fail => CliExitCodes.ValidationFailure,
+                ArchitectureHealthGate.Unassessable => CliExitCodes.InvalidArgumentsOrRuntimeError,
+                _ => CliExitCodes.InvalidArgumentsOrRuntimeError,
+            };
+        }
+
+        if (outcome.ValidationOutcomes.Count != 2
+            || outcome.ValidationOutcomes[0].Mode != "strict"
+            || outcome.ValidationOutcomes[1].Mode != "audit")
+        {
+            throw new InvalidOperationException(
+                "Health did not produce both ordered strict and audit validation receipts for the requested exit gate.");
+        }
+
+        (string Mode, ValidationOutcome Outcome)[] outcomesByMode = outcome.ValidationOutcomes
+            .Select(validation => (validation.Mode, validation.Outcome))
+            .ToArray();
+        bool allPassed = outcomesByMode.All(validation => validation.Outcome.Passed);
+        return ValidateCommandExecution.ResolveCombinedValidationExitCode(outcomesByMode, allPassed);
     }
 
     private bool TryValidateRequest(
