@@ -55,6 +55,40 @@ For example, an unassessable required evidence dimension dominates an otherwise 
 
 The CLI maps gate outcomes to exit codes: `pass -> 0`, `fail -> 1`, and `unassessable -> 2`. Exit `1` or `2` can accompany a valid `architecture-health/v1` document; distinguish that from an invalid invocation by reading the structured output.
 
+## Use strict and audit as the process gate
+
+When a workflow needs the canonical Health artifact and the same blocking result as
+`arch-linter-net --mode strict,audit`, use Health's opt-in validation gate:
+
+```bash
+arch-linter-net health \
+  --policy architecture/dependencies.arch.yml \
+  --baseline architecture/baseline.arch.yml \
+  --mode all \
+  --validation-gate strict,audit \
+  --use-prepared-receipts \
+  --execution-context local-review \
+  --format json > artifacts/architecture-health.json
+```
+
+`--validation-gate strict,audit` requires `--mode all`. Health evaluates both validation
+modes from its one analysis snapshot, writes the usual canonical
+`architecture-health/v1` document, and chooses the process exit code with the same combined
+validation rules as the root validation command. With `--execution-context`, the document also
+contains the strict and audit receipts under
+`report_evidence.validation_outcomes`.
+
+The option changes the process exit gate only. The JSON `gate` and `health` fields keep their
+Architecture Health meanings, so the process status can differ from `gate`. Use the process
+status for the strict+audit blocking decision and the document for Health and its dimensions.
+Without `--validation-gate`, Health keeps its existing exit behavior.
+
+| Selected process gate | Exit code | Meaning |
+| --- | ---: | --- |
+| Both strict and audit pass | `0` | Combined validation passed. |
+| Either validation fails, or assessment completion fails | `1` | Combined validation failed. |
+| Required assessment is unassessable, or the command is invalid | `2` | No passing combined validation result is available. |
+
 ## Canonical dimensions
 
 The model exposes a fixed set of separately authoritative dimensions. The summary stores them deterministically sorted by dimension name; consumers should key by `name`, never by array position:

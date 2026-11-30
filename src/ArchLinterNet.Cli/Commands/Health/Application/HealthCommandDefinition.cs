@@ -60,6 +60,10 @@ internal sealed class HealthCommandDefinition(HealthCommandHandler handler)
         {
             Description = "Write the canonical current change snapshot from this Health analysis session.",
         };
+        Option<string> validationGate = new("--validation-gate")
+        {
+            Description = "Use the combined strict+audit validation result as the process exit gate; requires --mode all.",
+        };
         options.AddTo(command);
         command.Options.Add(executionContext);
         command.Options.Add(externalEvidence);
@@ -67,6 +71,7 @@ internal sealed class HealthCommandDefinition(HealthCommandHandler handler)
         command.Options.Add(evidenceRevision);
         command.Options.Add(evidenceScope);
         command.Options.Add(changeSnapshot);
+        command.Options.Add(validationGate);
         command.SetAction(result =>
         {
             IReadOnlyList<SarifEvidenceArtifactReference> artifacts =
@@ -92,7 +97,8 @@ internal sealed class HealthCommandDefinition(HealthCommandHandler handler)
                 artifacts,
                 assessmentContext,
                 parseError,
-                result.GetValue(changeSnapshot));
+                result.GetValue(changeSnapshot),
+                result.GetValue(validationGate));
         });
         return command;
     }

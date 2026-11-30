@@ -4,7 +4,9 @@
 Provide a deterministic, versioned Architecture Health summary that reports
 the assessability and state of repository architecture governance without
 recomputing any owning authority or producing a compensating score.
+
 ## Requirements
+
 ### Requirement: Health summary projects canonical governance authorities
 
 The system SHALL expose a versioned `architecture-health/v1` summary composed
@@ -124,9 +126,16 @@ unassessable rather than clean.
 Core, CLI human output, CLI JSON output, and the NUnit Testing surface SHALL
 project the same canonical health result and dimension states. JSON SHALL use
 the `architecture-health/v1` schema identifier, stable ordering, and
-machine-readable gate/health reasons. The CLI SHALL use the established gate
-exit contract: `pass` exits 0, `fail` exits 1, and `unassessable` exits 2.
-It SHALL distinguish valid-but-unassessable health evidence from invalid
+machine-readable gate/health reasons. By default, the CLI SHALL use the
+established Health gate exit contract: `pass` exits 0, `fail` exits 1, and
+`unassessable` exits 2. When `--validation-gate strict,audit` is selected with
+`--mode all`, the CLI SHALL instead use the combined strict+audit validation
+outcomes from that same Health evaluation for its process exit code, with the
+same pass/fail/unassessable precedence as the root `--mode strict,audit`
+validation invocation.
+Selecting this validation gate SHALL NOT change the Health gate, the canonical
+Health JSON, or the validation findings and provenance recorded there. The
+CLI SHALL distinguish valid-but-unassessable Health evidence from invalid
 arguments, policy, or runtime failures that also exit 2.
 
 #### Scenario: Projections agree on external unassessability
@@ -144,6 +153,53 @@ arguments, policy, or runtime failures that also exit 2.
 - **WHEN** equivalent canonical authority inputs are projected more than once
 - **THEN** the resulting summary, dimension ordering, human output, and JSON
   output are equivalent
+
+#### Scenario: Strict+audit exit gate blocks audit-only findings
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit` and
+  strict passes while audit validation fails
+- **THEN** stdout remains a valid `architecture-health/v1` document with the
+  canonical Health gate and audit evidence
+- **AND** the process exits with the same failure code as
+  the root `--mode strict,audit` validation invocation on identical inputs
+
+#### Scenario: Strict+audit exit gate preserves clean success
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit` and both
+  validation outcomes pass
+- **THEN** the process exits 0 and emits the canonical Health document
+
+#### Scenario: Strict+audit exit gate preserves strict failure
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit` and the
+  strict validation outcome fails
+- **THEN** the process exits with the same failure code as the root
+  `--mode strict,audit` validation invocation on identical inputs
+
+#### Scenario: Strict+audit exit gate preserves unassessable validation
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit` and a
+  validation outcome has unassessable completion evidence
+- **THEN** the process exits with the same unassessable code as the root
+  `--mode strict,audit` validation invocation on identical inputs
+
+#### Scenario: Strict+audit exit gate uses one Health snapshot
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit`
+- **THEN** Health, strict validation, audit validation, and the exit decision
+  use the same immutable analysis snapshot
+- **AND** the Health analysis profile reports one snapshot materialization and
+  two evaluated modes
+
+#### Scenario: Strict+audit exit gate requires both Health modes
+- **WHEN** `--validation-gate strict,audit` is selected with `--mode strict` or
+  `--mode audit`
+- **THEN** the CLI rejects the arguments before starting analysis
+
+#### Scenario: Strict+audit exit gate enforces stale ignored violations
+- **WHEN** a version 1 policy sets `analysis.unmatched_ignored_violations` to
+  `error` and has a stale ignored violation in either strict or audit, and
+  Health runs with `--mode all --validation-gate strict,audit` with or without
+  `--change-snapshot`
+- **THEN** the process exits with the same failure code as the root
+  `--mode strict,audit` validation invocation on identical inputs
+- **AND** the Health gate and canonical Health JSON remain unchanged from a
+  Health invocation without `--validation-gate`
 
 ### Requirement: Health retains authority conformance and provenance
 
@@ -303,3 +359,17 @@ Health SHALL preserve the request's prepared-receipt selection when it creates i
 - **WHEN** Health is invoked with both `--use-prepared-receipts` and `--change-snapshot <path>`
 - **THEN** Health and its change-snapshot projection use the same receipt-verified selection
 - **AND** their canonical output semantics match the equivalent prepared reference analysis
+
+### Requirement: Health strict+audit gate preserves blocked-preflight reports
+When prepared-receipt preflight blocks validation during a Health strict+audit gate, the CLI SHALL retain the canonical Health document and preflight diagnostics while using the combined validation failure exit code.
+
+#### Scenario: Missing prepared receipt retains Health JSON
+- **WHEN** Health runs with `--mode all --validation-gate strict,audit --use-prepared-receipts` and a selected project has no current prepared receipt
+- **THEN** stdout contains `schema_id: architecture-health/v1`, the Health document retains the blocked-preflight diagnostics, and the process exits with the combined validation failure code
+
+### Requirement: Health strict+audit gate rejects invalid unmatched-ignore severity
+Before selecting unmatched-ignored-violations enforcement behavior, the Health strict+audit gate SHALL accept only the canonical `error`, `warn`, and `off` severity values.
+
+#### Scenario: Typo in monolithic policy severity is rejected
+- **WHEN** a monolithic policy sets `analysis.unmatched_ignored_violations` to an unsupported value such as `erorr` and Health runs with `--mode all --validation-gate strict,audit`
+- **THEN** Health exits with the same invalid-policy code as combined Validate and does not pass the validation gate

@@ -43,6 +43,10 @@ internal abstract class CliArchitectureTestBase
 
         public ValidationOutcome? ForcedOutcome { get; init; }
 
+        public ArchitectureHealthOutcome? ForcedHealthOutcome { get; init; }
+
+        public ArchitectureHealthRequest? LastHealthRequest { get; private set; }
+
         public ArchitectureMetricMeasurementOutcome? ForcedMeasurementOutcome { get; init; }
 
         public bool TryParseGraphLevel(string value, out ArchitectureGraphLevel level)
@@ -81,6 +85,12 @@ internal abstract class CliArchitectureTestBase
 
         public ArchitectureAnalysisSnapshot CreateSnapshot(AnalysisSnapshotRequest request, ValidationTiming? timing) =>
             throw new NotSupportedException();
+
+        public ArchitectureHealthOutcome EvaluateHealth(ArchitectureHealthRequest request)
+        {
+            LastHealthRequest = request;
+            return ForcedHealthOutcome ?? throw ExceptionToThrow ?? new NotSupportedException();
+        }
 
         public ArchitectureMetricMeasurementOutcome Measure(
             ArchitectureMetricMeasurementRequest request,

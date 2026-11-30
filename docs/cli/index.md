@@ -232,6 +232,14 @@ required external-evidence bindings on Health; a previous process does not
 transfer its inputs automatically. Exit 2 may accompany a valid unassessable
 Health document, not only a command error.
 
+To produce Health and use strict+audit as the blocking process result in the same
+analysis, pass `--mode all --validation-gate strict,audit`. The JSON remains the
+canonical Health artifact; `gate` retains its Health meaning while the process
+exit reflects combined validation. Add `--execution-context` when the artifact
+also needs both validation receipts under `report_evidence.validation_outcomes`.
+See the [Health reference](../reference/architecture-health.md#use-strict-and-audit-as-the-process-gate)
+for the exit-code contract and example.
+
 ## Architecture pull-request report
 
 ```bash

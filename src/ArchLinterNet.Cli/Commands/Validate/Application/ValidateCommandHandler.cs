@@ -112,5 +112,5 @@ internal sealed class ValidateCommandHandler
     internal static int ResolveCombinedValidationExitCode(
         IReadOnlyList<(string Mode, ValidationOutcome Outcome)> outcomesByMode,
         bool allPassed) =>
-        ValidateCommandExecution.ResolveCombinedValidationExitCode(outcomesByMode, allPassed);
+        CombinedValidationExitCodeResolver.Resolve(outcomesByMode, allPassed);
 }
