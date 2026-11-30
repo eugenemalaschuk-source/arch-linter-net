@@ -42,7 +42,7 @@ jobs:
             runner: windows-latest
             shell: pwsh
           - id: macos-arm64
-            runner: macos-14
+            runner: macos-15
             shell: zsh
           - id: macos-x64
             runner: macos-15-intel

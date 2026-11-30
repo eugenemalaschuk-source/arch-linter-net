@@ -660,11 +660,17 @@ def test_shipped_declarations_preserve_reviewed_release_authorities() -> None:
     assert {item["issue"] for item in maintenance_010["delivered_items"]} == {1112, 1119, 1121}
     maintenance_comment = " ".join(maintenance_010["_comment"])
     assert "corrective maintenance for the published v0.10.0 capability line" in maintenance_comment
-    assert "after the #1177 squash merge" in maintenance_comment
+    assert (
+        "after #1177 and is now at 63affdf69eaec241ee6b4c9b04a66b7a51daade9 after scope PR #1178"
+        in maintenance_comment
+    )
+    assert "after runner/scope PR #1179 is merged" in maintenance_comment
+    assert "#1178, and #1179." in maintenance_comment
     assert "No unrelated next-minor capability is included." in maintenance_comment
     assert "without version_override" in maintenance_comment
-    assert "one normal publish=true workflow run" in maintenance_comment
-    assert "skip a separate publish=false dry-run" in maintenance_comment
+    assert "The maintainer explicitly requested a normal publish=true patch workflow" in maintenance_comment
+    assert "without a separate publish=false dry-run" in maintenance_comment
+    assert "macos-14-arm64-us-default runner configuration is unsupported" in maintenance_comment
 
 
 def test_shipped_patch_resolves_prerequisites_without_requiring_deferred_adoption(
