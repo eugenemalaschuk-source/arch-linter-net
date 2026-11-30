@@ -140,6 +140,71 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
         }
     }
 
+    [TestCase("strict")]
+    [TestCase("audit")]
+    public void Health_ValidationGate_StaleIgnoredViolationMatchesValidateAndPreservesHealth(
+        string staleIgnoreMode)
+    {
+        string baselinePath = CreateEmptyBaseline();
+        string policyPath = CreateStaleIgnoredViolationPolicy(staleIgnoreMode);
+        string snapshotPath = Path.Combine(
+            Path.GetTempPath(), $"health-validation-gate-{Guid.NewGuid():N}.json");
+        try
+        {
+            (int defaultHealthExit, string defaultHealthJson, string defaultHealthError) = RunHealth(
+                policyPath, baselinePath, validationGate: null);
+            (int healthExit, string healthJson, string healthError) = RunHealth(policyPath, baselinePath);
+            (int changeSnapshotHealthExit, string changeSnapshotHealthJson, string changeSnapshotHealthError) =
+                RunHealth(policyPath, baselinePath, changeSnapshotPath: snapshotPath);
+            (int validateExit, string validateJson, string validateError) = RunValidate(policyPath, baselinePath);
+
+            using JsonDocument defaultHealth = JsonDocument.Parse(defaultHealthJson);
+            using JsonDocument health = JsonDocument.Parse(healthJson);
+            using JsonDocument changeSnapshotHealth = JsonDocument.Parse(changeSnapshotHealthJson);
+            using JsonDocument validate = JsonDocument.Parse(validateJson);
+            JsonElement defaultEvidence = defaultHealth.RootElement.GetProperty("report_evidence");
+            JsonElement healthEvidence = health.RootElement.GetProperty("report_evidence");
+            JsonElement changeSnapshotEvidence = changeSnapshotHealth.RootElement.GetProperty("report_evidence");
+            JsonElement validationResult = validate.RootElement.GetProperty("results")
+                .EnumerateArray()
+                .Single(result => result.GetProperty("mode").GetString() == staleIgnoreMode);
+            JsonElement validationFindings = healthEvidence.GetProperty("validation_outcomes");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(validateExit, Is.EqualTo(1), $"stderr: {validateError}");
+                Assert.That(validationResult.GetProperty("passed").GetBoolean(), Is.False);
+                Assert.That(validationResult.GetProperty("violations").GetArrayLength(), Is.EqualTo(0));
+                Assert.That(
+                    validationResult.GetProperty("unmatched_ignored_violations").GetArrayLength(),
+                    Is.GreaterThan(0));
+                Assert.That(healthExit, Is.EqualTo(validateExit), $"stderr: {healthError}");
+                Assert.That(changeSnapshotHealthExit, Is.EqualTo(validateExit),
+                    $"stderr: {changeSnapshotHealthError}");
+                Assert.That(File.Exists(snapshotPath), Is.True);
+                Assert.That(defaultHealthExit, Is.Not.EqualTo(2), $"stderr: {defaultHealthError}");
+                Assert.That(health.RootElement.GetProperty("gate").GetString(),
+                    Is.EqualTo(defaultHealth.RootElement.GetProperty("gate").GetString()));
+                Assert.That(health.RootElement.GetProperty("health").GetString(),
+                    Is.EqualTo(defaultHealth.RootElement.GetProperty("health").GetString()));
+                Assert.That(health.RootElement.GetProperty("dimensions").GetRawText(),
+                    Is.EqualTo(defaultHealth.RootElement.GetProperty("dimensions").GetRawText()));
+                Assert.That(validationFindings.GetRawText(),
+                    Is.EqualTo(defaultEvidence.GetProperty("validation_outcomes").GetRawText()));
+                Assert.That(changeSnapshotHealth.RootElement.GetProperty("dimensions").GetRawText(),
+                    Is.EqualTo(defaultHealth.RootElement.GetProperty("dimensions").GetRawText()));
+                Assert.That(changeSnapshotEvidence.GetProperty("validation_outcomes").GetRawText(),
+                    Is.EqualTo(defaultEvidence.GetProperty("validation_outcomes").GetRawText()));
+            });
+        }
+        finally
+        {
+            DeleteIfPresent(baselinePath);
+            DeleteIfPresent(policyPath);
+            DeleteIfPresent(snapshotPath);
+        }
+    }
+
     [Test]
     public void Health_ValidationGate_UnassessableEvidenceMatchesValidate()
     {
@@ -199,11 +264,38 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
         return path;
     }
 
+    private static string CreateStaleIgnoredViolationPolicy(string mode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"health-validation-gate-{Guid.NewGuid():N}.yml");
+        File.WriteAllText(path, $"""
+            version: 1
+            name: Health stale ignored violation parity
+            layers:
+              core:
+                namespace: ArchLinterNet.Core
+            analysis:
+              target_assemblies:
+                - ArchLinterNet.Core
+              unmatched_ignored_violations: error
+            contracts:
+              {mode}:
+                - name: harmless-with-stale-ignore
+                  source: core
+                  forbidden: []
+                  ignored_violations:
+                    - source_type: Does.Not.Exist
+                      forbidden_reference: Also.Does.Not.Exist
+                      reason: stale
+            """);
+        return path;
+    }
+
     private static (int ExitCode, string StdOut, string StdErr) RunHealth(
         string policyPath,
         string baselinePath,
         string? profilePath = null,
-        string? validationGate = "strict,audit")
+        string? validationGate = "strict,audit",
+        string? changeSnapshotPath = null)
     {
         List<string> arguments =
         [
@@ -220,6 +312,12 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
         {
             arguments.Add("--profile");
             arguments.Add(profilePath);
+        }
+
+        if (changeSnapshotPath is not null)
+        {
+            arguments.Add("--change-snapshot");
+            arguments.Add(changeSnapshotPath);
         }
 
         return RunCli(arguments.ToArray());

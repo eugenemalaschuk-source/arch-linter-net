@@ -170,14 +170,14 @@ arguments, policy, or runtime failures that also exit 2.
 #### Scenario: Strict+audit exit gate preserves strict failure
 - **WHEN** Health runs with `--mode all --validation-gate strict,audit` and the
   strict validation outcome fails
-- **THEN** the process exits with the same failure code as
-  the root `--mode strict,audit` validation invocation on identical inputs
+- **THEN** the process exits with the same failure code as the root
+  `--mode strict,audit` validation invocation on identical inputs
 
 #### Scenario: Strict+audit exit gate preserves unassessable validation
 - **WHEN** Health runs with `--mode all --validation-gate strict,audit` and a
   validation outcome has unassessable completion evidence
-- **THEN** the process exits with the same unassessable code as
-  the root `--mode strict,audit` validation invocation on identical inputs
+- **THEN** the process exits with the same unassessable code as the root
+  `--mode strict,audit` validation invocation on identical inputs
 
 #### Scenario: Strict+audit exit gate uses one Health snapshot
 - **WHEN** Health runs with `--mode all --validation-gate strict,audit`
@@ -190,6 +190,16 @@ arguments, policy, or runtime failures that also exit 2.
 - **WHEN** `--validation-gate strict,audit` is selected with `--mode strict` or
   `--mode audit`
 - **THEN** the CLI rejects the arguments before starting analysis
+
+#### Scenario: Strict+audit exit gate enforces stale ignored violations
+- **WHEN** a version 1 policy sets `analysis.unmatched_ignored_violations` to
+  `error` and has a stale ignored violation in either strict or audit, and
+  Health runs with `--mode all --validation-gate strict,audit` with or without
+  `--change-snapshot`
+- **THEN** the process exits with the same failure code as the root
+  `--mode strict,audit` validation invocation on identical inputs
+- **AND** the Health gate and canonical Health JSON remain unchanged from a
+  Health invocation without `--validation-gate`
 
 ### Requirement: Health retains authority conformance and provenance
 

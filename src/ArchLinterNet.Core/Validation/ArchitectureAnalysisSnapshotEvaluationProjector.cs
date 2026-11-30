@@ -93,25 +93,27 @@ internal static class ArchitectureAnalysisSnapshotEvaluationProjector
             : execution.CoverageViolations;
 
         IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> rawUnmatched;
-        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched;
+        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatchedWhenEnforced;
         using (input.Timing?.Measure("post_processing"))
         {
             IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> allUnmatched = runner.UnmatchedIgnoredViolations;
             rawUnmatched = unmatchedStartIndex >= allUnmatched.Count
                 ? Array.Empty<ArchitectureUnmatchedIgnoredViolation>()
                 : allUnmatched.Skip(unmatchedStartIndex).ToList();
-            unmatched = ResolveUnmatchedIgnoredViolations(
-                runner,
-                input.EnforceUnmatchedIgnoredViolationsPolicy,
-                input.UnmatchedConfig,
-                unmatchedStartIndex);
+            unmatchedWhenEnforced = input.UnmatchedConfig == "off"
+                ? Array.Empty<ArchitectureUnmatchedIgnoredViolation>()
+                : rawUnmatched;
         }
 
-        unmatched = FilterUnmatchedForDisabledCoverage(unmatched, input.CoverageConfig);
-        unmatched = unmatched.Select(input.Document.Provenance.Enrich).ToList();
+        unmatchedWhenEnforced = FilterUnmatchedForDisabledCoverage(unmatchedWhenEnforced, input.CoverageConfig);
+        unmatchedWhenEnforced = unmatchedWhenEnforced.Select(input.Document.Provenance.Enrich).ToList();
+        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched =
+            input.EnforceUnmatchedIgnoredViolationsPolicy
+                ? unmatchedWhenEnforced
+                : Array.Empty<ArchitectureUnmatchedIgnoredViolation>();
 
         bool hasBlockingUnmatched = input.EnforceUnmatchedIgnoredViolationsPolicy
-            && input.UnmatchedConfig == "error" && unmatched.Count > 0;
+            && input.UnmatchedConfig == "error" && unmatchedWhenEnforced.Count > 0;
 
         bool hasBlockingPolicyConsistency =
             input.PolicyConsistencyConfig == "error" && policyConsistencyFindings.Count > 0;
@@ -137,8 +139,9 @@ internal static class ArchitectureAnalysisSnapshotEvaluationProjector
         };
         bool hasBlockingWaiver = waiverLifecycleAssessment.HasBlockingRecords;
 
-        bool ordinaryPassed = allViolations.Count == 0 && execution.Cycles.Count == 0
-            && !hasBlockingUnmatched && !hasBlockingPolicyConsistency && !hasBlockingCoverage && !hasBlockingWaiver;
+        bool ordinaryPassedBeforeUnmatchedIgnoreEnforcement = allViolations.Count == 0
+            && execution.Cycles.Count == 0 && !hasBlockingPolicyConsistency && !hasBlockingCoverage && !hasBlockingWaiver;
+        bool ordinaryPassed = ordinaryPassedBeforeUnmatchedIgnoreEnforcement && !hasBlockingUnmatched;
 
         ArchitectureAssessmentCompletionEvidence? assessmentCompletion =
             ArchitectureAnalysisSnapshotApplicabilityProjector.DeriveAssessmentCompletion(
@@ -210,6 +213,9 @@ internal static class ArchitectureAnalysisSnapshotEvaluationProjector
             ApplicabilityRecords = execution.ApplicabilityRecords,
             AssessmentCompletionEvidence = assessmentCompletion,
             ApplicabilityProjection = applicabilityProjection,
+            UnmatchedIgnoredViolationsWhenEnforced = unmatchedWhenEnforced,
+            OrdinaryPassedBeforeUnmatchedIgnoreEnforcement = ordinaryPassedBeforeUnmatchedIgnoreEnforcement,
+            HasUnmatchedIgnoreEnforcementProjection = true,
             SubtractiveMatcherParticipation = runner.Session.SubtractiveMatcherParticipation
                 .Skip(subtractiveMatcherStartIndex)
                 .ToList(),
@@ -218,23 +224,6 @@ internal static class ArchitectureAnalysisSnapshotEvaluationProjector
         };
 
         return (outcome, execution.ContractFamilyResultCounts);
-    }
-
-    private static IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> ResolveUnmatchedIgnoredViolations(
-        IArchitectureContractRunner runner,
-        bool enforceUnmatchedIgnoredViolationsPolicy,
-        string unmatchedConfig,
-        int unmatchedStartIndex)
-    {
-        if (!enforceUnmatchedIgnoredViolationsPolicy || unmatchedConfig == "off")
-        {
-            return Array.Empty<ArchitectureUnmatchedIgnoredViolation>();
-        }
-
-        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> all = runner.UnmatchedIgnoredViolations;
-        return unmatchedStartIndex >= all.Count
-            ? Array.Empty<ArchitectureUnmatchedIgnoredViolation>()
-            : all.Skip(unmatchedStartIndex).ToList();
     }
 
     // See ArchitectureValidationApplicationService.FilterUnmatchedForDisabledCoverage for why this

@@ -247,10 +247,12 @@ internal sealed class HealthCommandHandler(
         }
 
         (string Mode, ValidationOutcome Outcome)[] outcomesByMode = outcome.ValidationOutcomes
-            .Select(validation => (validation.Mode, validation.Outcome))
+            .Select(validation => (
+                validation.Mode,
+                validation.Outcome.WithUnmatchedIgnoredViolationsEnforced(validation.Mode)))
             .ToArray();
         bool allPassed = outcomesByMode.All(validation => validation.Outcome.Passed);
-        return ValidateCommandExecution.ResolveCombinedValidationExitCode(outcomesByMode, allPassed);
+        return CombinedValidationExitCodeResolver.Resolve(outcomesByMode, allPassed);
     }
 
     private bool TryValidateRequest(

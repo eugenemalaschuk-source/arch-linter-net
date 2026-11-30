@@ -255,6 +255,57 @@ public sealed record ValidationOutcome
         return result;
     }
 
+    // Health deliberately keeps its canonical validation receipt independent from the opt-in
+    // strict+audit CLI exit gate. The snapshot projector retains this same-mode evidence so the
+    // CLI can derive the ordinary validation enforcement semantics without executing a mode again.
+    internal IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> UnmatchedIgnoredViolationsWhenEnforced { get; init; } =
+        Array.Empty<ArchitectureUnmatchedIgnoredViolation>();
+
+    internal bool OrdinaryPassedBeforeUnmatchedIgnoreEnforcement { get; init; }
+
+    internal bool HasUnmatchedIgnoreEnforcementProjection { get; init; }
+
+    internal ValidationOutcome WithUnmatchedIgnoredViolationsEnforced(string mode)
+    {
+        if (mode is not ("strict" or "audit"))
+        {
+            throw new ArgumentException($"Invalid mode: {mode}. Use 'strict' or 'audit'.", nameof(mode));
+        }
+
+        // Warning and disabled policies cannot change the combined exit decision. This also keeps
+        // synthetic non-error outcomes usable by command-level tests and adapters.
+        if (UnmatchedIgnoredViolationsConfig != "error")
+        {
+            return this;
+        }
+
+        if (!HasUnmatchedIgnoreEnforcementProjection)
+        {
+            throw new InvalidOperationException(
+                "This validation outcome does not contain the snapshot evidence required for enforcement projection.");
+        }
+
+        bool hasBlockingUnmatched = UnmatchedIgnoredViolationsWhenEnforced.Count > 0;
+        bool ordinaryPassed = OrdinaryPassedBeforeUnmatchedIgnoreEnforcement && !hasBlockingUnmatched;
+        ArchitectureAssessmentCompletionEvidence? completion = ArchitectureApplicabilityEvaluator.Evaluate(
+            ApplicabilityExpectedEntries,
+            ApplicabilityRecords,
+            ordinaryPassed);
+        ArchitectureApplicabilityProjection? applicability =
+            ArchitectureAnalysisSnapshotApplicabilityProjector.ProjectApplicability(completion, mode);
+        bool passed = ArchitectureAnalysisSnapshotApplicabilityProjector.HasPassedAssessment(
+            ordinaryPassed,
+            completion);
+
+        return this with
+        {
+            Passed = passed,
+            UnmatchedIgnoredViolations = UnmatchedIgnoredViolationsWhenEnforced,
+            AssessmentCompletionEvidence = completion,
+            ApplicabilityProjection = applicability,
+        };
+    }
+
     /// <summary>Normalized applicability insufficiency findings, when the projection is present.</summary>
     public IReadOnlyList<ArchitectureFinding> ApplicabilityFindings =>
         ApplicabilityProjection?.Findings

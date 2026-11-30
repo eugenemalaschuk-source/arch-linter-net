@@ -240,7 +240,7 @@ internal sealed class ValidateCommandExecution
             return CliExitCodes.InvalidArgumentsOrRuntimeError;
         }
 
-        return ResolveCombinedValidationExitCode(enrichedOutcomesByMode, allPassed);
+        return CombinedValidationExitCodeResolver.Resolve(enrichedOutcomesByMode, allPassed);
     }
 
     private IReadOnlyList<(string Mode, ValidationOutcome Outcome)> AttachExternalEvidenceToAll(
@@ -334,25 +334,6 @@ internal sealed class ValidateCommandExecution
             ArchitectureAssessmentCompletionState.Unassessable => CliExitCodes.InvalidArgumentsOrRuntimeError,
             _ => outcome.Passed ? CliExitCodes.Success : CliExitCodes.ValidationFailure,
         };
-    }
-
-    internal static int ResolveCombinedValidationExitCode(
-        IReadOnlyList<(string Mode, ValidationOutcome Outcome)> outcomesByMode,
-        bool allPassed)
-    {
-        if (outcomesByMode.Any(pair =>
-                pair.Outcome.AssessmentCompletionEvidence?.State == ArchitectureAssessmentCompletionState.Unassessable))
-        {
-            return CliExitCodes.InvalidArgumentsOrRuntimeError;
-        }
-
-        if (outcomesByMode.Any(pair =>
-                pair.Outcome.AssessmentCompletionEvidence?.State == ArchitectureAssessmentCompletionState.Fail))
-        {
-            return CliExitCodes.ValidationFailure;
-        }
-
-        return allPassed ? CliExitCodes.Success : CliExitCodes.ValidationFailure;
     }
 
     private ValidationRequest BuildValidationRequest(ValidateCommandOptions options, string mode)
