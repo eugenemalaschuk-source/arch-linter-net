@@ -651,17 +651,20 @@ def test_shipped_declarations_preserve_reviewed_release_authorities() -> None:
     }
 
     maintenance_010 = by_target["0.10.1"]
-    assert maintenance_010["declaration_id"] == "v0.10.1-badge-producer-attempt-correction"
+    assert maintenance_010["declaration_id"] == "v0.10.1-health-and-source-evidence-stabilization"
     assert maintenance_010["story"] == 1120
     assert {item["issue"] for item in maintenance_010["required_items"]} == {
-        1105, 1116, 1117,
+        1105, 1116, 1117, 1163, 1174,
     }
     assert maintenance_010["excluded_items"] == []
-    assert {item["issue"] for item in maintenance_010["delivered_items"]} == {1112, 1119}
+    assert {item["issue"] for item in maintenance_010["delivered_items"]} == {1112, 1119, 1121}
     maintenance_comment = " ".join(maintenance_010["_comment"])
-    assert "five commits after v0.10.0" in maintenance_comment
-    assert "no unrelated v0.11 product capability" in maintenance_comment
-    assert "no version_override is needed" in maintenance_comment
+    assert "corrective maintenance for the published v0.10.0 capability line" in maintenance_comment
+    assert "after the #1177 squash merge" in maintenance_comment
+    assert "No unrelated next-minor capability is included." in maintenance_comment
+    assert "without version_override" in maintenance_comment
+    assert "one normal publish=true workflow run" in maintenance_comment
+    assert "skip a separate publish=false dry-run" in maintenance_comment
 
 
 def test_shipped_patch_resolves_prerequisites_without_requiring_deferred_adoption(
@@ -706,11 +709,14 @@ def test_shipped_v082_patch_requires_temporal_fix_and_merged_publisher_pins(
     assert {item["issue"] for item in evidence["excluded_items"]} == {922, 834, 836, 825, 650, 787}
 
 
-def test_shipped_v0101_patch_requires_badge_producer_attempt_correction(
+def test_shipped_v0101_patch_requires_current_maintenance_scope(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    invocations = _stub_gh(monkeypatch, {1105: "MERGED", 1116: "MERGED", 1117: "CLOSED"})
+    invocations = _stub_gh(
+        monkeypatch,
+        {1105: "MERGED", 1116: "MERGED", 1117: "CLOSED", 1163: "CLOSED", 1174: "MERGED"},
+    )
     manifest = _manifest(tmp_path, "0.10.1")
 
     evidence = build_evidence(generator._declarations_directory(), manifest, _COMMIT, _REPOSITORY)
@@ -721,9 +727,11 @@ def test_shipped_v0101_patch_requires_badge_producer_attempt_correction(
     assert evidence["declaration_sha256"] == hashlib.sha256(
         (generator._declarations_directory() / "0.10.1.json").read_bytes()
     ).hexdigest()
-    assert [int(argv[3]) for argv in invocations] == [1105, 1116, 1117]
+    assert [int(argv[3]) for argv in invocations] == [1105, 1116, 1117, 1163, 1174]
     assert [(item["issue"], item["state"]) for item in evidence["required_items"]] == [
         (1105, "closed"),
         (1116, "closed"),
         (1117, "closed"),
+        (1163, "closed"),
+        (1174, "closed"),
     ]

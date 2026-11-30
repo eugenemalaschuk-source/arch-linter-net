@@ -1,43 +1,54 @@
 {
   "schema": "checkpoint-b-release-scope-declaration/v2",
-  "declaration_id": "v0.10.1-badge-producer-attempt-correction",
+  "declaration_id": "v0.10.1-health-and-source-evidence-stabilization",
   "release_target": "0.10.1",
   "story": 1120,
   "_comment": [
-    "This is the exact v0.10.1 maintenance authority for the already-published v0.10 capability line. The previous stable release is v0.10.0 at 3e939a1f6a8dd1ff405751e0e20aa3f3bb6b055c; preview and stable declarations remain independent.",
-    "The candidate base reviewed for this scope is main at 8214d2338ccd8126542a04468ce4e95f2e1c48b0, five commits after v0.10.0: PRs #1105, #1115, #1116, #1118, and #1119. The preparation PR adds only this authority and its regression inventory; no candidate bytes are narrowed away.",
-    "Required correction #1117 is implemented by merged PR #1118. Main badge run 40782135565 executed on merge SHA dbc49a544ab8f39bc635a0628d769704945dfca5; preflight returned ready with temporal_revalidated=true and downstream promotion completed ready.",
-    "Completed story #1112 and PR #1115 are delivered post-v0.10 behavior-preserving badge-operation and publisher-acquisition refactoring, recorded as context rather than an open prerequisite.",
-    "The candidate also includes PR #1105's .NET SDK/runtime/tooling dependency updates, PR #1116's Vite/Zod updates, and PR #1119's Qodana quality gate and behavior-preserving analyzer cleanup. These are maintenance and quality work; no unrelated v0.11 product capability is present.",
-    "Release-note audit: #1105 and #1116 are categorized as Dependencies; #1118 is categorized as Fixes; #1115 and #1119 are excluded because their refactoring/quality-gate changes are internal maintenance rather than package-user changes. Generated release notes are not committed.",
-    "Publication handoff: after this declaration is reviewed and merged, a maintainer should run the manual workflow with release_type=patch and publish=false, review its candidate-bound evidence, and make any publish=true run separately. The latest tag v0.10.0 makes automatic calculation yield 0.10.1, so no version_override is needed. This declaration does not publish packages or create a tag/release."
+    "v0.10.1 is corrective maintenance for the published v0.10.0 capability line. Required corrections are #1117/#1118 producer-attempt resolution, #1163/#1177 one-snapshot Health and strict+audit integration for the real First Ice workflow, and #1174 Unity shared-directory source attribution. No unrelated next-minor capability is included.",
+    "The exact candidate begins at v0.10.0 tag commit 3e939a1f6a8dd1ff405751e0e20aa3f3bb6b055c and ends at the main commit frozen by the official release workflow after release-scope PR #1178 is merged. Main is currently at 8feb5ccce390abd9b6017d6199a13ed5519092d1 after the #1177 squash merge; PR #1178 adds only the reconciled scope authority and regression inventory. The candidate PR delta is #1105, #1115, #1116, #1118, #1119, #1121, #1145, #1146, #1148, #1151, #1152, #1153, #1154, #1155, #1156, #1157, #1161, #1164, #1165, #1166, #1167, #1169, #1171, #1172, #1174, #1175, #1176, #1177, and #1178. The immutable workflow evidence records the exact source SHA and package-manifest digest; no candidate bytes are excluded by this declaration.",
+    "Dependency refreshes, release and CI reliability fixes, analyzer cleanup, and behavior-preserving performance work already on the candidate remain visible in the complete candidate delta. The earlier #1121 declaration was based on a stale base and is replaced through the scope generator.",
+    "The latest stable tag is v0.10.0, so release_type=patch calculates exactly 0.10.1 without version_override. The maintainer has explicitly requested one normal publish=true workflow run; skip a separate publish=false dry-run. Checkpoint B, frozen-artifact validation, and provenance verification remain mandatory inside the publishing run, followed by public-record verification."
   ],
   "required_items": [
     {
       "issue": 1105,
       "finding": "candidate-dotnet-sdk-and-runtime-dependency-refresh",
-      "summary": "Include the reviewed .NET SDK 10.0.402 and runtime/tooling dependency updates already merged into the v0.10.1 candidate"
+      "summary": "Include the reviewed .NET SDK and runtime/tooling dependency updates already merged into the v0.10.1 candidate."
     },
     {
       "issue": 1116,
-      "finding": "candidate-relay-and-tooling-dependency-refresh",
-      "summary": "Include the reviewed Vite and Zod dependency updates already merged into the v0.10.1 candidate"
+      "finding": "candidate-vite-and-zod-dependency-refresh",
+      "summary": "Include the reviewed Vite and Zod dependency updates already merged into the v0.10.1 candidate."
     },
     {
       "issue": 1117,
       "finding": "badge-producer-attempt-resolution",
-      "summary": "Resolve the trusted Architecture Health producer execution after partial CI reruns without weakening artifact provenance validation"
+      "summary": "Resolve trusted Architecture Health producer execution after partial CI reruns without weakening artifact provenance validation."
+    },
+    {
+      "issue": 1163,
+      "finding": "health-and-strict-audit-single-snapshot-integration",
+      "summary": "Close the real-consumer Health and strict+audit integration gap from one immutable analysis snapshot."
+    },
+    {
+      "issue": 1174,
+      "finding": "unity-shared-directory-method-body-source-attribution",
+      "summary": "Correct method-body evidence attribution when Unity projects share a directory."
     }
   ],
   "excluded_items": [],
   "delivered_items": [
     {
       "issue": 1112,
-      "reason": "Post-v0.10 behavior-preserving badge-operation and publisher-source acquisition refactoring was completed by PR #1115; it is already present on the candidate and is not a publication blocker."
+      "reason": "The post-v0.10 behavior-preserving badge-operation and publisher-source acquisition refactoring completed in #1115 is already present on the candidate."
     },
     {
       "issue": 1119,
-      "reason": "The Qodana quality gate and behavior-preserving analyzer cleanup were completed in merged PR #1119; they are already present on the candidate and are not an open product prerequisite."
+      "reason": "The Qodana quality gate and behavior-preserving analyzer cleanup are already present on the candidate."
+    },
+    {
+      "issue": 1121,
+      "reason": "The earlier release-scope preparation is already merged, but its stale authority is replaced by this reconciled declaration."
     }
   ]
 }
