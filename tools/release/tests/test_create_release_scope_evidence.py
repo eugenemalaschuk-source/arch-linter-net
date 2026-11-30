@@ -661,16 +661,23 @@ def test_shipped_declarations_preserve_reviewed_release_authorities() -> None:
     maintenance_comment = " ".join(maintenance_010["_comment"])
     assert "corrective maintenance for the published v0.10.0 capability line" in maintenance_comment
     assert (
-        "after #1177 and is now at 63affdf69eaec241ee6b4c9b04a66b7a51daade9 after scope PR #1178"
+        "after #1177 and at 63affdf69eaec241ee6b4c9b04a66b7a51daade9 after scope PR #1178"
         in maintenance_comment
     )
-    assert "after runner/scope PR #1179 is merged" in maintenance_comment
-    assert "#1178, and #1179." in maintenance_comment
+    assert "after runner/scope PR #1179 and publication SDK fix PR #1180 are merged" in maintenance_comment
+    assert "#1178, #1179, and #1180." in maintenance_comment
     assert "No unrelated next-minor capability is included." in maintenance_comment
     assert "without version_override" in maintenance_comment
     assert "The maintainer explicitly requested a normal publish=true patch workflow" in maintenance_comment
     assert "without a separate publish=false dry-run" in maintenance_comment
-    assert "macos-14-arm64-us-default runner configuration is unsupported" in maintenance_comment
+    assert "macos-14-arm64-us-default runner configuration was unsupported" in maintenance_comment
+    assert "Run #109 from ced0d5cc8ed5d9dd273843546a34c13c380f85bd passed all 52 Checkpoint B shards" in (
+        maintenance_comment
+    )
+    assert "failed before the first push because the publish job did not install SDK 10.0.402 from global.json" in (
+        maintenance_comment
+    )
+    assert "Public package checks still return 404 for all five package IDs" in maintenance_comment
 
 
 def test_shipped_patch_resolves_prerequisites_without_requiring_deferred_adoption(
