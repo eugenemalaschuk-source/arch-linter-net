@@ -96,27 +96,38 @@ public sealed partial class DirectoryPruningTests
     public void Manifest_MixedCaseExtension_MatchesPlatformEnumeration()
     {
         using PruningFixture fixture = new();
-        fixture.Write("Player.cs", "namespace Fixture; public class A {} ");
-        fixture.Write("Player.CS", "namespace Fixture; public class B {} ");
-        fixture.Write("Player.Cs", "namespace Fixture; public class C {} ");
+        // Distinct base names are essential: on macOS/Windows "Player.cs", "Player.CS" and
+        // "Player.Cs" would be the same physical file overwritten three times.
+        fixture.Write("PlayerLower.cs", "namespace Fixture; public class A {} ");
+        fixture.Write("PlayerUpper.CS", "namespace Fixture; public class B {} ");
+        fixture.Write("PlayerMixed.Cs", "namespace Fixture; public class C {} ");
         string projectDirectory = fixture.ProjectDirectory;
         string projectPath = fixture.ProjectPath;
         string repositoryRoot = fixture.Root;
 
-        // Platform ground truth: the original collector used Directory.EnumerateFiles(...,
-        // SearchOption.AllDirectories), whose Win32 matching is case-insensitive on macOS/iOS/
-        // tvOS/Windows and case-sensitive elsewhere. The pruned collector must accept exactly the
-        // same set on every host instead of hard-coding Windows as the only case-insensitive OS.
-        HashSet<string> platformInputs = Directory
-            .EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
+        // Ground truth uses the exact EnumerationOptions the original collector passed to
+        // Directory.EnumerateFiles. Platform-default matching is case-insensitive on macOS/iOS/
+        // tvOS/Windows and case-sensitive elsewhere; the pruned collector must accept exactly the
+        // same source set on every host instead of hard-coding Windows as the only such platform.
+        EnumerationOptions originalOptions = new()
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        HashSet<string> expectedSources = Directory
+            .EnumerateFiles(projectDirectory, "*.cs", originalOptions)
             .Select(path => FileInput(repositoryRoot, path))
             .ToHashSet(StringComparer.Ordinal);
         EvaluatedBuildInputManifestV1 manifest = EvaluatedBuildInputManifestCollector.Collect(projectPath, repositoryRoot);
+        string[] actualSources = manifest.Inputs
+            .Where(input => input.StartsWith("file:", StringComparison.Ordinal)
+                            && input.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
 
         Assert.Multiple(() =>
         {
-            Assert.That(platformInputs.Count, Is.GreaterThanOrEqualTo(1));
-            Assert.That(manifest.Inputs, Is.SupersetOf(platformInputs));
+            Assert.That(expectedSources.Count, Is.GreaterThanOrEqualTo(1));
+            Assert.That(actualSources, Is.EquivalentTo(expectedSources));
             Assert.That(manifest.IneligibilityReasons, Does.Not.Contain("missing-input"));
         });
     }
