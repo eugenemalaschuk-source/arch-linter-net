@@ -41,27 +41,35 @@ The system SHALL, for a discovered project (from `analysis.solution`/`analysis.p
 - **THEN** the resolver is never invoked and no MSBuild evaluation occurs
 
 ### Requirement: Map matched source files to an owning discovered project
-The system SHALL determine a method-body contract's owning discovered project from evaluated project `Compile` inventories when those inventories are available: exactly one distinct owning project yields that owner; several distinct owners, or none, yield no owner. Project-directory containment SHALL be used only when no evaluated compile inventory can be consulted for the candidate projects, and equal-specificity directory ties SHALL NOT select a first project arbitrarily.
+The system SHALL determine a method-body contract's owning discovered project from evaluated project `Compile` inventories whenever any inventory is available: exactly one distinct verified owner yields that owner; several verified owners, no verified owner, or a verified owner combined with an unevaluated potential owner yields no owner. Project-directory containment SHALL be used only when no evaluated compile inventory can be consulted for any candidate project, and physical location SHALL NOT be treated as proof of exclusive compile ownership.
 
 #### Scenario: Single owning project
-- **WHEN** all of a contract's matched source files are in the evaluated `Compile` inventory of exactly one discovered project
+- **WHEN** all of a contract's matched source files are in the evaluated `Compile` inventory of exactly one discovered project and every candidate project was evaluated
 - **THEN** that project is used as the sole candidate for project-aware resolution
 
 #### Scenario: Same-directory projects with disjoint compile items
 - **WHEN** several discovered projects share the source file's directory and only one evaluated inventory contains that source file
 - **THEN** that project is the owner regardless of project order or directory-path ties
 
+#### Scenario: Linked file physically inside another project's directory
+- **WHEN** a matched source file physically lies in one project's directory but that project's evaluated inventory excludes it and exactly one other project's evaluated inventory links it
+- **THEN** the including project is the owner and the physical directory is not used as ownership evidence
+
 #### Scenario: Linked/shared source file
 - **WHEN** a matched source file appears in the evaluated `Compile` inventories of two or more distinct discovered projects
 - **THEN** the contract has no owner and no arbitrary assembly is attributed to its method-body evidence
 
+#### Scenario: Partially unavailable compile inventories
+- **WHEN** one candidate's evaluated inventory contains a source file but another candidate sharing that file could not be evaluated
+- **THEN** the contract has no owner and the uncertainty is reported explicitly rather than claiming a unique owner
+
 #### Scenario: Missing compile ownership
-- **WHEN** evaluated compile inventories are available but none contains a matched source file
+- **WHEN** all candidate projects were evaluated but none contains a matched source file
 - **THEN** the contract has no owner and no arbitrary assembly is attributed to its method-body evidence
 
 #### Scenario: No evaluated compile inventory available
 - **WHEN** none of the candidate projects can be evaluated for their compile items
-- **THEN** the existing single nearest-ancestor directory containment rule remains in effect
+- **THEN** the existing single nearest-ancestor directory containment rule remains in effect and preserves the directory owner's source-assembly identity
 
 #### Scenario: Matched files span multiple projects
 - **WHEN** a contract's matched source files resolve to more than one distinct owning project
@@ -81,6 +89,10 @@ The system SHALL emit a Configuration diagnostic naming the project and the fail
 #### Scenario: Fallback diagnostic on ambiguous or missing compile ownership
 - **WHEN** project discovery is configured and evaluated compile inventories yield several owners or no owner for a contract's source files
 - **THEN** a Configuration diagnostic is produced stating that compile ownership is ambiguous or missing, and the contract's check falls back without attributing an arbitrary source assembly
+
+#### Scenario: Fallback diagnostic on unverifiable compile ownership
+- **WHEN** a verified owner exists but at least one other candidate project's compile inventory could not be evaluated
+- **THEN** a Configuration diagnostic is produced stating that compile ownership cannot be verified, and no unique source assembly is attributed
 
 #### Scenario: No diagnostic when discovery is not configured
 - **WHEN** `analysis.solution` and `analysis.projects` are both unset

@@ -17,6 +17,8 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
 {
     private const string RuntimeProjectPath = "Assets/Unity/FirstIce.Game.csproj";
     private const string EditorProjectPath = "Assets/Unity/FirstIce.Game.Editor.csproj";
+    private const string PartialOkProjectPath = "Assets/PartialUnity/FirstIce.Partial.Ok.csproj";
+    private const string PartialFailProjectPath = "Assets/PartialUnity/FirstIce.Partial.Fail.csproj";
     private static readonly string[] _targetFrameworks = ["net10.0"];
 
     private string _fixtureRoot = null!;
@@ -53,6 +55,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
               </PropertyGroup>
               <ItemGroup>
                 <Compile Include="Runtime.cs" />
+                <Compile Include="SharedInRuntime.cs" />
                 <Compile Include="../Shared/SharedFont.cs" Link="SharedFont.cs" />
               </ItemGroup>
             </Project>
@@ -67,6 +70,8 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
               </PropertyGroup>
               <ItemGroup>
                 <Compile Include="EditorFontBuilder.cs" />
+                <Compile Include="SharedInRuntime.cs" Link="SharedInRuntime.cs" />
+                <Compile Include="LinkedFromRuntime.cs" Link="LinkedFromRuntime.cs" />
                 <Compile Include="../Shared/SharedFont.cs" Link="SharedFont.cs" />
               </ItemGroup>
             </Project>
@@ -99,6 +104,24 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             }
             """);
 
+        File.WriteAllText(Path.Combine(unityDirectory, "SharedInRuntime.cs"), """
+            namespace FirstIce.SharedInRuntime;
+
+            public static class SharedInRuntime
+            {
+                public static void Build() => System.Console.WriteLine("physical runtime dir, linked by both");
+            }
+            """);
+
+        File.WriteAllText(Path.Combine(unityDirectory, "LinkedFromRuntime.cs"), """
+            namespace FirstIce.LinkedFromRuntime;
+
+            public static class LinkedFromRuntime
+            {
+                public static void Build() => System.Console.WriteLine("physical runtime dir, owned by editor");
+            }
+            """);
+
         File.WriteAllText(Path.Combine(_fixtureRoot, "Assets", "Shared", "SharedFont.cs"), """
             namespace FirstIce.Game.Linked;
 
@@ -108,8 +131,11 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             }
             """);
 
+        CreatePartiallyUnevaluatedFixture();
+
         RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, RuntimeProjectPath));
         RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, EditorProjectPath));
+        RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, PartialOkProjectPath));
     }
 
     [OneTimeTearDown]
@@ -196,6 +222,46 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
         });
     }
 
+    [Test]
+    public void Prepare_SharedFileInsideRuntimeDirectoryIncludedByBoth_ReportsAmbiguity()
+    {
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.SharedInRuntime", ["Assets/Unity"], false, out _);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preparation.SourceAssemblyHint, Is.Null);
+            Assert.That(preparation.FallbackReason, Does.Contain("shared by multiple evaluated project compile inventories"));
+        });
+    }
+
+    [Test]
+    public void Prepare_LinkedFileInsideRuntimeDirectoryOwnedOnlyByEditor_UsesEditorOwner()
+    {
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.LinkedFromRuntime", ["Assets/Unity"], true, out _);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preparation.SourceAssemblyHint, Is.EqualTo("FirstIce.Game.Editor"));
+            Assert.That(preparation.FallbackReason, Is.Null);
+        });
+    }
+
+    [Test]
+    public void Prepare_PartiallyUnevaluatedCompilerInventories_DoNotClaimAUniqueOwner()
+    {
+        ArchitectureDiscoveredProject ok = new(PartialOkProjectPath, "FirstIce.Partial.Ok", _targetFrameworks);
+        ArchitectureDiscoveredProject fail = new(PartialFailProjectPath, "FirstIce.Partial.Fail", _targetFrameworks);
+
+        ArchitectureMethodBodyPreparation preparation = PrepareWithProjects(
+            "FirstIce.Partial", ["Assets/PartialUnity"], [ok, fail], out _);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preparation.SourceAssemblyHint, Is.Null);
+            Assert.That(preparation.FallbackReason, Does.Contain("cannot be verified"));
+        });
+    }
+
     private ArchitectureMethodBodyPreparation Prepare(
         string layerNamespace,
         string[] sourceRoots,
@@ -205,6 +271,15 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
         ArchitectureDiscoveredProject runtime = new(RuntimeProjectPath, "FirstIce.Game", _targetFrameworks);
         ArchitectureDiscoveredProject editor = new(EditorProjectPath, "FirstIce.Game.Editor", _targetFrameworks);
         ArchitectureDiscoveredProject[] projects = reverseOrder ? [editor, runtime] : [runtime, editor];
+        return PrepareWithProjects(layerNamespace, sourceRoots, projects, out observer);
+    }
+
+    private ArchitectureMethodBodyPreparation PrepareWithProjects(
+        string layerNamespace,
+        string[] sourceRoots,
+        ArchitectureDiscoveredProject[] projects,
+        out BenchmarkWorkObserver observer)
+    {
         var projectDiscovery = new ProjectDiscoveryResult(
             Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
             Array.Empty<ArchitectureProjectDiscoveryDiagnostic>())
@@ -223,6 +298,55 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             buildConfiguration: "Debug",
             cancellationToken: CancellationToken.None,
             benchmarkWorkObserver: observer);
+    }
+
+    private void CreatePartiallyUnevaluatedFixture()
+    {
+        string directory = Path.Combine(_fixtureRoot, "Assets", "PartialUnity");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "Directory.Build.props"), """
+            <Project>
+              <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FirstIce.Partial.Ok'">
+                <BaseIntermediateOutputPath>obj-ok/</BaseIntermediateOutputPath>
+                <MSBuildProjectExtensionsPath>obj-ok/</MSBuildProjectExtensionsPath>
+                <BaseOutputPath>bin-ok/</BaseOutputPath>
+              </PropertyGroup>
+              <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FirstIce.Partial.Fail'">
+                <BaseIntermediateOutputPath>obj-fail/</BaseIntermediateOutputPath>
+                <MSBuildProjectExtensionsPath>obj-fail/</MSBuildProjectExtensionsPath>
+                <BaseOutputPath>bin-fail/</BaseOutputPath>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        foreach ((string projectName, string assemblyName) in new[]
+        {
+            ("FirstIce.Partial.Ok", "FirstIce.Partial.Ok"),
+            ("FirstIce.Partial.Fail", "FirstIce.Partial.Fail"),
+        })
+        {
+            File.WriteAllText(Path.Combine(directory, $"{projectName}.csproj"), $$"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <AssemblyName>{{assemblyName}}</AssemblyName>
+                    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <Compile Include="PartialShared.cs" />
+                  </ItemGroup>
+                </Project>
+                """);
+        }
+
+        File.WriteAllText(Path.Combine(directory, "PartialShared.cs"), """
+            namespace FirstIce.Partial;
+
+            public static class PartialShared
+            {
+                public static void Build() => System.Console.WriteLine("shared by restored and unrestored projects");
+            }
+            """);
     }
 
     private static void RunDotnet(string workingDirectory, params string[] arguments)
