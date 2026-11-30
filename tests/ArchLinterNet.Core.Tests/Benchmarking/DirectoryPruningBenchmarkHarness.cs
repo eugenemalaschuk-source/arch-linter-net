@@ -18,7 +18,7 @@ namespace ArchLinterNet.Core.Tests.Benchmarking;
 [NonParallelizable]
 [Explicit("Issue #1133 before/after evidence; measures excluded-subtree enumeration.")]
 [Category("Benchmark")]
-public sealed class DirectoryPruningBenchmarkHarness
+public sealed partial class DirectoryPruningBenchmarkHarness
 {
     private const int SampleCount = 3;
     private const int BatchSize = 10;
@@ -40,7 +40,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             using Fixture fixture = new($"excluded-{count}");
             for (int index = 0; index < count; index++)
             {
-                fixture.Write($"obj/Debug/Deep/Group{index / 100}/File{index:0000}.cs",
+                _ = fixture.Write($"obj/Debug/Deep/Group{index / 100}/File{index:0000}.cs",
                     $"namespace Excluded; public class E{index} {{}}");
             }
 
@@ -133,7 +133,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             {
                 for (int file = 0; file < 5; file++)
                 {
-                    fixture.Write($"Allowed/D{directory:000}/F{file}.cs",
+                    _ = fixture.Write($"Allowed/D{directory:000}/F{file}.cs",
                         $"namespace Allowed; public class A{directory}_{file} {{}}");
                 }
             }
@@ -164,7 +164,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             using Fixture fixture = new($"discovery-{count}");
             for (int index = 0; index < count; index++)
             {
-                fixture.Write($"src/Feature/bin/File{index:0000}.cs",
+                _ = fixture.Write($"src/Feature/bin/File{index:0000}.cs",
                     $"namespace Excluded; public class E{index} {{}}");
             }
 
@@ -175,7 +175,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             for (int sample = 0; sample < SampleCount; sample++)
             {
                 fileSystem.Requests.Clear();
-                Stopwatch stopwatch = Stopwatch.StartNew();
+                var stopwatch = Stopwatch.StartNew();
                 _ = ArchitectureProjectFileParser.Parse(
                     fixture.ProjectPath, fileSystem, benchmarkWorkObserver: null);
                 stopwatch.Stop();
@@ -203,21 +203,32 @@ public sealed class DirectoryPruningBenchmarkHarness
         }
     }
 
+    // Timing calls only the public API with identical source on base and candidate. Reflection
+    // discovery and observation callbacks run once outside the timed region so they cannot
+    // advantage or penalize either revision.
+    private static void TimeFingerprint(string projectPath, string root)
+    {
+        _ = BuildStateCanonicalHasher.ComputeBuildInputFingerprint(projectPath, root, CancellationToken.None);
+    }
+
+    private static void TimeManifest(string projectPath, string root)
+    {
+        _ = EvaluatedBuildInputManifestCollector.Collect(projectPath, root, cancellationToken: CancellationToken.None);
+    }
+
     private static BuildStateSample MeasureBuildState(string projectPath, string root)
     {
         List<double> hashMs = [];
         List<double> manifestMs = [];
         List<long> allocated = [];
-        FingerprintObservations fingerprint = default;
-        ManifestObservations manifest = default;
 
         for (int sample = 0; sample < SampleCount; sample++)
         {
             long beforeAllocated = GC.GetTotalAllocatedBytes(precise: true);
-            Stopwatch stopwatch = Stopwatch.StartNew();
+            var stopwatch = Stopwatch.StartNew();
             for (int iteration = 0; iteration < BatchSize; iteration++)
             {
-                fingerprint = MeasureFingerprint(projectPath, root);
+                TimeFingerprint(projectPath, root);
             }
             stopwatch.Stop();
             hashMs.Add(stopwatch.Elapsed.TotalMilliseconds);
@@ -225,13 +236,15 @@ public sealed class DirectoryPruningBenchmarkHarness
             stopwatch.Restart();
             for (int iteration = 0; iteration < BatchSize; iteration++)
             {
-                manifest = MeasureManifest(projectPath, root);
+                TimeManifest(projectPath, root);
             }
             stopwatch.Stop();
             manifestMs.Add(stopwatch.Elapsed.TotalMilliseconds);
             allocated.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - beforeAllocated));
         }
 
+        FingerprintObservations fingerprint = ObserveFingerprint(projectPath, root);
+        ManifestObservations manifest = ObserveManifest(projectPath, root);
         return new BuildStateSample(hashMs, manifestMs, allocated, fingerprint, manifest);
     }
 
@@ -262,7 +275,7 @@ public sealed class DirectoryPruningBenchmarkHarness
         return value < 0 ? "not-measured" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static FingerprintObservations MeasureFingerprint(string projectPath, string root)
+    private static FingerprintObservations ObserveFingerprint(string projectPath, string root)
     {
         MethodInfo? method = typeof(BuildStateCanonicalHasher).GetMethod(
             "ComputeBuildInputFingerprint",
@@ -289,7 +302,7 @@ public sealed class DirectoryPruningBenchmarkHarness
         return new FingerprintObservations(result, directories, files);
     }
 
-    private static ManifestObservations MeasureManifest(string projectPath, string root)
+    private static ManifestObservations ObserveManifest(string projectPath, string root)
     {
         MethodInfo? method = typeof(EvaluatedBuildInputManifestCollector).GetMethod(
             "Collect",
@@ -303,7 +316,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             modifiers: null);
         if (method is null)
         {
-            EvaluatedBuildInputManifestV1 manifest = EvaluatedBuildInputManifestCollector.Collect(
+            var manifest = EvaluatedBuildInputManifestCollector.Collect(
                 projectPath, root, cancellationToken: CancellationToken.None);
             return new ManifestObservations(
                 manifest.Digest, manifest.Eligibility, manifest.IneligibilityReasons, manifest.Inputs, -1, -1);
@@ -335,7 +348,7 @@ public sealed class DirectoryPruningBenchmarkHarness
     {
         try
         {
-            using Process process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
+            using var process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
             {
                 WorkingDirectory = root,
                 RedirectStandardOutput = true,
@@ -386,11 +399,11 @@ public sealed class DirectoryPruningBenchmarkHarness
             ProjectDirectory = Path.Combine(Root, "src", "Fixture");
             Directory.CreateDirectory(ProjectDirectory);
             ProjectPath = Path.Combine(ProjectDirectory, "Fixture.csproj");
-            Write("Fixture.csproj",
+            _ = Write("Fixture.csproj",
                 "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>" +
                 "<AssemblyName>Fixture</AssemblyName><TargetFramework>net10.0</TargetFramework>" +
                 "</PropertyGroup></Project>");
-            Write("Class1.cs", "namespace Fixture; public class C {} ");
+            _ = Write("Class1.cs", "namespace Fixture; public class C {} ");
         }
 
         public string Root { get; }

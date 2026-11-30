@@ -1,24 +1,26 @@
+using System.IO.Enumeration;
 using ArchLinterNet.Core.IO.Abstractions;
 
 namespace ArchLinterNet.Core.IO;
 
 // Issue #1133: Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories) walks every
-// entry under a root before a caller's exclusion filter can reject it. This helper walks the same
-// tree but declines to enter a directory as soon as the caller's own rule excludes its whole
-// subtree. Exclusion knowledge stays with each caller: the helper only asks the supplied predicate
-// and never broadens, merges or replaces any caller's policy.
+// entry under a root before a caller's exclusion filter can reject it. For the physical file
+// system this helper uses the platform's own recursive enumerator with ShouldRecursePredicate, so
+// a directory rejected by the caller's rule is never opened while every other platform behavior
+// (breadth-first order, root errors, vanished children, hidden/reparse options) stays intact.
+// The IArchitectureFileSystem overload keeps an explicit walk with the same order and error
+// boundary, and is also used by the internal observation callbacks for deterministic evidence.
 //
-// The platform recursive enumerator is breadth-first: files in a directory, then files in each
-// child directory in enumeration order, then grandchildren. This helper preserves that order,
-// which matters when a caller stops early on an input budget. Hidden/system entries and reparse
-// points remain governed by the options supplied by each caller.
+// Exclusion knowledge stays with each caller: the helper only asks the supplied predicate and
+// never broadens, merges or replaces any caller's policy.
 //
 // Contract exception (accepted for #1133): a directory rejected by the caller's rule is never
 // opened, so an access failure inside an excluded subtree no longer surfaces. Directories that
 // are still in scope keep the original error behavior: the root is opened exactly as the platform
 // recursive enumerator opens it (a missing root throws DirectoryNotFoundException), a vanished
-// child directory discovered during the walk is skipped as the platform enumerator does, and
-// other access errors (for example UnauthorizedAccessException) propagate.
+// child directory discovered during the walk is skipped only when it is being opened, and errors
+// raised while reading an already-open directory propagate. Other access errors also propagate
+// unless the caller's own EnumerationOptions.IgnoreInaccessible says otherwise.
 internal static class ExcludedSubtreeEnumeration
 {
     // EnumerationOptions equivalent of Directory.EnumerateFiles(..., SearchOption.AllDirectories):
@@ -46,8 +48,7 @@ internal static class ExcludedSubtreeEnumeration
     }
 
     // Equivalent to Directory.EnumerateFiles(root, pattern, EnumerationOptions) with
-    // RecurseSubdirectories enabled. A top-level copy of the options is used for each directory so
-    // recursion stays under this helper's control while every other option is preserved.
+    // RecurseSubdirectories enabled and subtree pruning at the recursion boundary.
     internal static IEnumerable<string> EnumerateFiles(
         string root,
         string searchPattern,
@@ -56,14 +57,34 @@ internal static class ExcludedSubtreeEnumeration
         Action<string>? onDirectoryVisited = null,
         Action<string>? onFileVisited = null)
     {
-        EnumerationOptions topLevelOptions = TopLevelCopy(options);
-        return Walk(
+        // Observation callbacks are an evidence-only seam. Directory visits cannot be reported
+        // faithfully by the native enumerator, so instrumented runs use the explicit walk; the
+        // accepted input set is identical (asserted by the canonical-output regressions). Timing
+        // in the benchmark always calls the public API and never takes this path.
+        if (onDirectoryVisited is not null || onFileVisited is not null)
+        {
+            EnumerationOptions topLevelOptions = TopLevelCopy(options);
+            return Walk(
+                root,
+                isSubtreeExcluded,
+                directory => Directory.EnumerateFiles(directory, searchPattern, topLevelOptions),
+                directory => Directory.EnumerateDirectories(directory, "*", topLevelOptions),
+                onDirectoryVisited,
+                onFileVisited);
+        }
+
+        string expression = options.MatchType == MatchType.Win32
+            ? FileSystemName.TranslateWin32Expression(searchPattern)
+            : searchPattern;
+        return new FileSystemEnumerable<string>(
             root,
-            isSubtreeExcluded,
-            directory => Directory.EnumerateFiles(directory, searchPattern, topLevelOptions),
-            directory => Directory.EnumerateDirectories(directory, "*", topLevelOptions),
-            onDirectoryVisited,
-            onFileVisited);
+            static (ref FileSystemEntry entry) => entry.ToFullPath(),
+            options)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && MatchesPattern(expression, entry.FileName, options),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !isSubtreeExcluded(entry.ToFullPath())
+        };
     }
 
     // Enumeration through the discovery file-system seam. SearchOption.TopDirectoryOnly keeps the
@@ -107,7 +128,7 @@ internal static class ExcludedSubtreeEnumeration
             // opens it: a root that disappeared before opening throws DirectoryNotFoundException
             // and is never converted into an empty or partial result. Only child directories that
             // were discovered by this walk get the platform's tolerance for a directory that
-            // disappears between discovery and opening.
+            // disappears while being opened.
             bool tolerateMissingChild = !isRoot;
             isRoot = false;
 
@@ -140,10 +161,10 @@ internal static class ExcludedSubtreeEnumeration
             : enumerate(directory);
     }
 
-    // The platform recursive enumerator ignores a child directory that disappears between being
-    // discovered and being opened. Opening each directory as its own root would otherwise throw
-    // DirectoryNotFoundException. Only that condition is suppressed for child directories; the
-    // root keeps its original throw, and other access errors keep their original behavior.
+    // A child directory can disappear between being discovered and being opened. Only that
+    // opening stage is tolerated. Once the enumerator has yielded an entry, a subsequent
+    // DirectoryNotFoundException is a read error and must propagate, matching the platform
+    // enumerator and keeping build-state fail-closed.
     private static IEnumerable<string> IgnoreDirectoryGone(
         Func<string, IEnumerable<string>> enumerate,
         string directory)
@@ -160,26 +181,42 @@ internal static class ExcludedSubtreeEnumeration
 
         using (enumerator)
         {
+            // A custom IArchitectureFileSystem may open lazily on the first MoveNext instead of
+            // in GetEnumerator. Tolerate that first step only; never swallow a later read error.
+            bool opening = true;
             while (true)
             {
-                string current;
+                bool moved;
                 try
                 {
-                    if (!enumerator.MoveNext())
-                    {
-                        yield break;
-                    }
-
-                    current = enumerator.Current;
+                    moved = enumerator.MoveNext();
                 }
-                catch (DirectoryNotFoundException)
+                catch (DirectoryNotFoundException) when (opening)
                 {
                     yield break;
                 }
 
-                yield return current;
+                opening = false;
+                if (!moved)
+                {
+                    yield break;
+                }
+
+                yield return enumerator.Current;
             }
         }
+    }
+
+    // Mirrors FileSystemEnumerableFactory.MatchesPattern used by Directory.EnumerateFiles. The
+    // internal callers pass simple file-name patterns ("*", "*.cs"), so no path normalization is
+    // needed here.
+    private static bool MatchesPattern(string expression, ReadOnlySpan<char> name, EnumerationOptions options)
+    {
+        bool ignoreCase = options.MatchCasing == MatchCasing.CaseInsensitive
+            || (options.MatchCasing == MatchCasing.PlatformDefault && OperatingSystem.IsWindows());
+        return options.MatchType == MatchType.Win32
+            ? FileSystemName.MatchesWin32Expression(expression, name, ignoreCase)
+            : FileSystemName.MatchesSimpleExpression(expression, name, ignoreCase);
     }
 
     private static EnumerationOptions TopLevelCopy(EnumerationOptions options)
