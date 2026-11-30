@@ -59,10 +59,12 @@ The current image pin is `2026.2` with manifest digest `sha256:138560f97271952d6
 
 ```bash
 python3 tools/scripts/qodana_gate.py \
-  --build-baseline /path/to/cold.sarif.json \
+  --build-baseline \
   --analyzed-sha <full-scan-sha> \
-  --output tools/qodana/baseline.json
+  --output tools/qodana/baseline.json < /path/to/cold.sarif.json
 ```
+
+The raw SARIF is read from standard input instead of a CLI path, so baseline generation cannot be pointed at an arbitrary filesystem file. Input is bounded to the gate's maximum SARIF size.
 
 Baseline generation refuses High/Critical findings. The differential gate blocks every new Moderate finding and does not use a per-rule allowlist. A baseline refresh PR must change only `tools/qodana/baseline.json`; its candidate is verified against a successful scan of the unchanged base source and stamped with that base SHA. The gate compares fresh base and head reports, so the update cannot hide new findings in its own PR. The refreshed inventory is a reviewed record after merge. Do not add blanket exclusions or unreviewed suppressions.
 

@@ -1082,8 +1082,8 @@ def publish() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-baseline", type=Path,
-                        help="Build a reviewed baseline from a completed raw SARIF report")
+    parser.add_argument("--build-baseline", action="store_true",
+                        help="Build a reviewed baseline from bounded SARIF bytes read from standard input")
     parser.add_argument("--analyzed-sha", help="Full revision analyzed by the baseline scan")
     parser.add_argument("--output", type=Path, help="Output path for --build-baseline")
     args = parser.parse_args(argv)
@@ -1095,10 +1095,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--build-baseline requires --analyzed-sha and --output")
     if args.output != Path(BASELINE_PATH):
         parser.error(f"--output must be {BASELINE_PATH}")
-    if (args.build_baseline.is_symlink() or not args.build_baseline.is_file()
-            or args.build_baseline.stat().st_size > MAX_SARIF_BYTES):
-        raise GateError("Baseline input must be a bounded regular SARIF file")
-    raw = args.build_baseline.read_bytes()
+    # No filesystem path is taken from the command line: the SARIF is streamed from stdin with a
+    # hard bound, so a faulty CLI argument cannot select an arbitrary file to read.
+    raw = sys.stdin.buffer.read(MAX_SARIF_BYTES + 1)
+    if len(raw) > MAX_SARIF_BYTES:
+        raise GateError("Baseline input must be bounded SARIF bytes")
     baseline = build_baseline(raw, analyzed_sha=args.analyzed_sha, image=EXPECTED_IMAGE)
     Path(BASELINE_PATH).write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"Built Qodana baseline with {len(baseline['findings'])} findings from {args.analyzed_sha}.")

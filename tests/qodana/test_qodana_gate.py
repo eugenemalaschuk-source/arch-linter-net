@@ -5,11 +5,13 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -636,6 +638,35 @@ class _FakeGitHubApi:
         if path.endswith(f"ref={BASE}"):
             return self.baseline
         raise gate.GateError("unexpected baseline revision")
+
+
+class BuildBaselineMainTests(unittest.TestCase):
+    def _run_main(self, payload: bytes):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "tools" / "qodana").mkdir(parents=True)
+            previous = Path.cwd()
+            os.chdir(temporary)
+            try:
+                with patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(payload))):
+                    exit_code = gate.main([
+                        "--build-baseline", "--analyzed-sha", HEAD,
+                        "--output", gate.BASELINE_PATH,
+                    ])
+                    output = Path(temporary, gate.BASELINE_PATH)
+                    return exit_code, output.read_bytes() if output.exists() else None
+            finally:
+                os.chdir(previous)
+
+    def test_build_baseline_reads_sarif_from_stdin_without_a_cli_path(self):
+        exit_code, output = self._run_main(sarif())
+        self.assertEqual(0, exit_code)
+        written = json.loads(output)
+        self.assertEqual(HEAD, written["analyzed_sha"])
+        self.assertEqual([], written["findings"])
+
+    def test_build_baseline_rejects_input_larger_than_the_sarif_bound(self):
+        with self.assertRaises(gate.GateError):
+            self._run_main(b"x" * (gate.MAX_SARIF_BYTES + 1))
 
 
 if __name__ == "__main__":
