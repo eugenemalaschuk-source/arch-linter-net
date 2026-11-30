@@ -10,8 +10,10 @@ internal sealed class ArchitectureProjectRoslynContextResolver : IArchitecturePr
     // Legacy convenience overload for callers that do not have an analysis context. The authoritative
     // path below always receives the policy's configuration and target framework.
     public ArchitectureProjectRoslynResolution Resolve(
-        string projectAbsolutePath, CancellationToken cancellationToken = default) =>
-        Resolve(projectAbsolutePath, "Debug", null, cancellationToken);
+        string projectAbsolutePath, CancellationToken cancellationToken = default)
+    {
+        return Resolve(projectAbsolutePath, "Debug", null, cancellationToken);
+    }
 
     public ArchitectureProjectRoslynResolution Resolve(
         string projectAbsolutePath,
@@ -56,13 +58,13 @@ internal sealed class ArchitectureProjectRoslynContextResolver : IArchitecturePr
             IAnalyzerResults results = analyzer.Build(new EnvironmentOptions { DesignTime = true, Restore = false });
             cancellationToken.ThrowIfCancellationRequested();
 
-            List<IAnalyzerResult> candidates = results.Results
+            var candidates = results.Results
                 .Where(candidate => candidate.Succeeded)
                 .Where(candidate => string.IsNullOrWhiteSpace(targetFramework)
                     || string.Equals(candidate.TargetFramework, targetFramework, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            List<IAnalyzerResult> perTargetFramework = candidates
+            var perTargetFramework = candidates
                 .Where(candidate => !string.IsNullOrWhiteSpace(candidate.TargetFramework))
                 .ToList();
             if (perTargetFramework.Count > 0) candidates = perTargetFramework;

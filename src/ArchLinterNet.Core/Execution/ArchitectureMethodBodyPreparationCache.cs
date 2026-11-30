@@ -107,7 +107,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                 inventoryKey,
                 () => ResolveOwningProject(
                     repositoryRoot,
-                    projectDiscovery.DiscoveredProjects,
+                    projectDiscovery,
                     inventory.SourceFiles,
                     buildConfiguration,
                     targetFramework,
@@ -128,7 +128,8 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                 string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, owner.Path));
                 ownerProjectPath = resolvedProjectPath;
                 ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
-                    repositoryRoot, owner, buildConfiguration, targetFramework, cancellationToken, benchmarkWorkObserver);
+                    repositoryRoot, owner, buildConfiguration, targetFramework, projectDiscovery,
+                    cancellationToken, benchmarkWorkObserver);
 
                 if (resolution.Succeeded)
                 {
@@ -243,7 +244,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
     private MethodBodyProjectOwnership ResolveOwningProject(
         string repositoryRoot,
-        IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
+        ProjectDiscoveryResult projectDiscovery,
         IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
         string buildConfiguration,
         string? targetFramework,
@@ -251,6 +252,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
         benchmarkWorkObserver?.RecordMethodBodyOwnershipLookup();
+        IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects = projectDiscovery.DiscoveredProjects;
         List<(ArchitectureDiscoveredProject Project, string Directory)> projectDirectories =
             new(discoveredProjects.Count);
         foreach (ArchitectureDiscoveredProject project in discoveredProjects)
@@ -301,14 +303,14 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         }
 
         return ResolveCompileOwner(
-            repositoryRoot, discoveredProjects, matchedFiles, buildConfiguration, targetFramework,
+            repositoryRoot, projectDiscovery, matchedFiles, buildConfiguration, targetFramework,
             directoryOwner, directoryOwnerPaths, directoryOwnerUnverifiable,
             cancellationToken, benchmarkWorkObserver);
     }
 
     private MethodBodyProjectOwnership ResolveCompileOwner(
         string repositoryRoot,
-        IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
+        ProjectDiscoveryResult projectDiscovery,
         IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
         string buildConfiguration,
         string? targetFramework,
@@ -321,19 +323,24 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         // A null compile-file set means 'Unknown': the project could not be evaluated, so it cannot
         // be ruled out as a potential owner of a linked or shared source file.
         List<(ArchitectureDiscoveredProject Project, HashSet<string>? CompileFiles)> candidates =
-            new(discoveredProjects.Count);
+            new(projectDiscovery.DiscoveredProjects.Count);
         List<string> unevaluatedProjects = new();
-        foreach (ArchitectureDiscoveredProject project in discoveredProjects)
+        foreach (ArchitectureDiscoveredProject project in projectDiscovery.DiscoveredProjects)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string projectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
-            if (SelectTargetFramework(projectPath, project.TargetFrameworks, targetFramework, out string? contextFailure) is null)
+            string? discoveredFramework = ResolveDiscoveredTargetFramework(
+                repositoryRoot, project, buildConfiguration, projectDiscovery.ResolvedAssemblyPathsByNormalizedProjectPath);
+            if (SelectTargetFramework(
+                    projectPath, project.TargetFrameworks, targetFramework, discoveredFramework,
+                    out string? contextFailure) is null)
             {
                 return new(null, $"compile ownership cannot be verified: {contextFailure}");
             }
 
             ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
-                repositoryRoot, project, buildConfiguration, targetFramework, cancellationToken, benchmarkWorkObserver);
+                repositoryRoot, project, buildConfiguration, targetFramework, projectDiscovery,
+                cancellationToken, benchmarkWorkObserver);
             if (!resolution.Succeeded || resolution.Context is null)
             {
                 candidates.Add((project, null));
@@ -408,12 +415,16 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         ArchitectureDiscoveredProject project,
         string buildConfiguration,
         string? targetFramework,
+        ProjectDiscoveryResult projectDiscovery,
         CancellationToken cancellationToken,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
         string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
+        string? discoveredFramework = ResolveDiscoveredTargetFramework(
+            repositoryRoot, project, buildConfiguration, projectDiscovery.ResolvedAssemblyPathsByNormalizedProjectPath);
         string? selectedFramework = SelectTargetFramework(
-            resolvedProjectPath, project.TargetFrameworks, targetFramework, out string? failureReason);
+            resolvedProjectPath, project.TargetFrameworks, targetFramework, discoveredFramework,
+            out string? failureReason);
         if (selectedFramework is null)
         {
             return ArchitectureProjectRoslynResolution.Failure(failureReason!);
@@ -439,6 +450,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         string projectPath,
         IReadOnlyList<string> declaredFrameworks,
         string? requestedFramework,
+        string? discoveredFramework,
         out string? failureReason)
     {
         if (declaredFrameworks.Count == 0)
@@ -449,16 +461,27 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
         if (!string.IsNullOrWhiteSpace(requestedFramework))
         {
-            string? match = declaredFrameworks.FirstOrDefault(framework =>
+            string? requestedMatch = declaredFrameworks.FirstOrDefault(framework =>
                 string.Equals(framework, requestedFramework, StringComparison.OrdinalIgnoreCase));
-            if (match is null)
+            if (requestedMatch is null)
             {
                 failureReason = $"analysis.target_framework '{requestedFramework}' is not declared by project '{projectPath}'";
                 return null;
             }
 
             failureReason = null;
-            return match;
+            return requestedMatch;
+        }
+
+        if (!string.IsNullOrWhiteSpace(discoveredFramework))
+        {
+            string? discoveredMatch = declaredFrameworks.FirstOrDefault(framework =>
+                string.Equals(framework, discoveredFramework, StringComparison.OrdinalIgnoreCase));
+            if (discoveredMatch is not null)
+            {
+                failureReason = null;
+                return discoveredMatch;
+            }
         }
 
         if (declaredFrameworks.Count == 1)
@@ -467,8 +490,33 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
             return declaredFrameworks[0];
         }
 
-        failureReason = $"project '{projectPath}' is multi-targeted and analysis.target_framework is not set; " +
-            "a single compile inventory cannot be determined";
+        failureReason = $"project '{projectPath}' is multi-targeted and neither analysis.target_framework nor a " +
+            "unique discovered build output selects a single compile inventory";
+        return null;
+    }
+
+    private static string? ResolveDiscoveredTargetFramework(
+        string repositoryRoot,
+        ArchitectureDiscoveredProject project,
+        string buildConfiguration,
+        IReadOnlyDictionary<string, string> resolvedAssemblyPathsByProject)
+    {
+        string normalizedProjectPath = ProjectPathNormalizer.Normalize(
+            Path.GetRelativePath(repositoryRoot, Path.GetFullPath(Path.Combine(repositoryRoot, project.Path))));
+        if (!resolvedAssemblyPathsByProject.TryGetValue(normalizedProjectPath, out string? assemblyPath))
+        {
+            return null;
+        }
+
+        string[] segments = assemblyPath.Replace('\\', '/').Split('/');
+        for (int index = 1; index < segments.Length - 1; index++)
+        {
+            if (!string.Equals(segments[index - 1], buildConfiguration, StringComparison.OrdinalIgnoreCase)) continue;
+            string? match = project.TargetFrameworks.FirstOrDefault(framework =>
+                string.Equals(framework, segments[index], StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+
         return null;
     }
 

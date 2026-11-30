@@ -6,7 +6,7 @@ Resolves accurate per-project Roslyn compilation context (real project/package/f
 ## Requirements
 
 ### Requirement: Resolve project-aware compilation context via MSBuild design-time build
-The system SHALL, for a discovered project (from `analysis.solution`/`analysis.projects`), run an MSBuild design-time build (without invoking the compiler) to resolve that project's real `Compile`-item source files and its fully resolved reference assembly paths (project references' build outputs, package references, and framework references for its actual target framework), without invoking `dotnet build` or `dotnet restore` itself. The evaluation SHALL use the configuration declared by `analysis.configuration` (default `Debug`) and a single target framework selected from project discovery and `analysis.target_framework`, passed as MSBuild global properties. When no single target framework can be determined, the system SHALL return a failure result naming the project and the reason instead of using an arbitrary evaluation result; directory containment SHALL NOT replace an indeterminate build context. The evaluation SHALL use an isolated MSBuild `CleanFile` manifest and SHALL NOT delete or rewrite an existing selected primary build output at any time. Every returned reference assembly path SHALL remain available after the resolver returns.
+The system SHALL, for a discovered project (from `analysis.solution`/`analysis.projects`), run an MSBuild design-time build (without invoking the compiler) to resolve that project's real `Compile`-item source files and its fully resolved reference assembly paths (project references' build outputs, package references, and framework references for its actual target framework), without invoking `dotnet build` or `dotnet restore` itself. The evaluation SHALL use the configuration declared by `analysis.configuration` (default `Debug`) and a single target framework selected in this order: `analysis.target_framework`, the framework of the project's unique discovered build output, or the project's only declared framework. The selected framework SHALL be passed to MSBuild as a global property. When no single target framework can be determined, the system SHALL return a failure result naming the project and the reason instead of using an arbitrary evaluation result; directory containment SHALL NOT replace an indeterminate build context. The evaluation SHALL use an isolated MSBuild `CleanFile` manifest and SHALL NOT delete or rewrite an existing selected primary build output at any time. Every returned reference assembly path SHALL remain available after the resolver returns.
 
 #### Scenario: Successful design-time build
 - **WHEN** a discovered project has already been restored (its assets file is present) and its MSBuild design-time build succeeds
@@ -48,9 +48,13 @@ The system SHALL, for a discovered project (from `analysis.solution`/`analysis.p
 - **WHEN** `analysis.target_framework` is set to a framework declared by the project
 - **THEN** the resolver evaluates that framework's compile inventory and references only
 
+#### Scenario: Multi-targeted project with a unique discovered output
+- **WHEN** a multi-targeted project has exactly one discovered build output and `analysis.target_framework` is not set
+- **THEN** the resolver evaluates the framework of that output and method-body ownership uses its compile inventory
+
 #### Scenario: Multi-targeted project without a selected framework
-- **WHEN** a project declares several target frameworks and `analysis.target_framework` is not set
-- **THEN** resolution fails with a diagnostic naming the project and the need for `analysis.target_framework`, and no source assembly is attributed
+- **WHEN** a project declares several target frameworks, `analysis.target_framework` is not set, and discovery has no unique build output
+- **THEN** resolution fails with a diagnostic naming the project and the missing selection, and no source assembly is attributed
 
 #### Scenario: Selected framework not declared by the project
 - **WHEN** `analysis.target_framework` names a framework the project does not declare

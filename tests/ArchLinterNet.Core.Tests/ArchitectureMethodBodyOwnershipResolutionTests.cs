@@ -161,8 +161,40 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
         Assert.Multiple(() =>
         {
             Assert.That(preparation.SourceAssemblyHint, Is.Null);
-            Assert.That(preparation.FallbackReason, Does.Contain("analysis.target_framework is not set"));
+            Assert.That(preparation.FallbackReason, Does.Contain("neither analysis.target_framework nor a unique discovered build output"));
             Assert.That(resolver.CallCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public void MultiTargetedProjectWithUniqueDiscoveredOutput_UsesThatFramework()
+    {
+        var resolver = new FakeResolver(_root);
+        resolver.Include("src/Runtime/Runtime.csproj", _owned);
+        ArchitectureDiscoveredProject multiTargeted =
+            Project("src/Runtime/Runtime.csproj", "Runtime", ["net9.0", "net10.0"]);
+        var discovery = new ProjectDiscoveryResult(
+            Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
+            Array.Empty<ArchitectureProjectDiscoveryDiagnostic>())
+        {
+            DiscoveredProjects = [multiTargeted],
+            ResolvedAssemblyPathsByNormalizedProjectPath = new Dictionary<string, string>
+            {
+                ["src/Runtime/Runtime.csproj"] = Path.Combine(
+                    _root, "src", "Runtime", "bin", "Debug", "net9.0", "Runtime.dll"),
+            },
+        };
+
+        using ArchitectureMethodBodyPreparationCache cache = new(projectRoslynContextResolver: resolver);
+        ArchitectureMethodBodyPreparation preparation = cache.Prepare(
+            _root, new ArchitectureLayer { Namespace = "Fixture" }, ["src/Runtime"],
+            preprocessorSymbols: null, discovery, "Debug", CancellationToken.None, benchmarkWorkObserver: null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolver.LastTargetFramework, Is.EqualTo("net9.0"));
+            Assert.That(preparation.SourceAssemblyHint, Is.EqualTo("Runtime"));
+            Assert.That(preparation.FallbackReason, Is.Null);
         });
     }
 
@@ -218,19 +250,16 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
             benchmarkWorkObserver: null, targetFramework);
     }
 
-    private ArchitectureDiscoveredProject Project(
-        string relativePath, string assemblyName, IReadOnlyList<string>? frameworks = null) =>
-        new(relativePath, assemblyName, frameworks ?? _targetFrameworks);
-
-    private sealed class FakeResolver : IArchitectureProjectRoslynContextResolver
+    private static ArchitectureDiscoveredProject Project(
+        string relativePath, string assemblyName, IReadOnlyList<string>? frameworks = null)
     {
-        private readonly string _root;
-        private readonly Dictionary<string, List<string>> _compileFiles = new(StringComparer.OrdinalIgnoreCase);
+        return new ArchitectureDiscoveredProject(
+            relativePath, assemblyName, frameworks ?? _targetFrameworks);
+    }
 
-        public FakeResolver(string root)
-        {
-            _root = root;
-        }
+    private sealed class FakeResolver(string root) : IArchitectureProjectRoslynContextResolver
+    {
+        private readonly Dictionary<string, List<string>> _compileFiles = new(StringComparer.OrdinalIgnoreCase);
 
         public int CallCount { get; private set; }
 
@@ -240,7 +269,7 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
 
         public void Include(string projectRelativePath, params string[] sourceFiles)
         {
-            string key = Path.GetFullPath(Path.Combine(_root, projectRelativePath)).Replace('\\', '/');
+            string key = Path.GetFullPath(Path.Combine(root, projectRelativePath)).Replace('\\', '/');
             if (!_compileFiles.TryGetValue(key, out List<string>? files))
             {
                 files = new List<string>();
