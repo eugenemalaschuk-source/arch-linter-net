@@ -17,6 +17,12 @@ public sealed class BenchmarkAuditExecutionTests
     [TestCase(nameof(BenchmarkContractLayerGraphShape.DenseDag), false)]
     [TestCase(nameof(BenchmarkContractLayerGraphShape.LayeredDag), false)]
     [TestCase(nameof(BenchmarkContractLayerGraphShape.StronglyConnectedWithAcyclicTail), true)]
+    // Method-body compile ownership now evaluates every discovered project's Compile inventory once
+    // per analysis session. This fixture materializes/builds two projects and runs the audit twice;
+    // macOS arm64 runners measured ~16 s, above the 15 s single-test guard. That MSBuild work is
+    // required for correct ownership evidence, so opt in explicitly with a reviewable exemption
+    // instead of weakening the global duration guard or skipping the analysis.
+    [CancelAfter(45_000)]
     public void BuildableContractGraph_ExecutesCycleSiblingAndMethodBodyPathsWithEquivalentOutputs(
         string graphShapeName,
         bool expectCycleOutput)
