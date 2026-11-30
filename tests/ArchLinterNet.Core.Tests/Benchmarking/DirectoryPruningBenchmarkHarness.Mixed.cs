@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using ArchLinterNet.Core.Discovery;
+using ArchLinterNet.Core.IO;
 using NUnit.Framework;
 
 namespace ArchLinterNet.Core.Tests.Benchmarking;
@@ -70,7 +73,62 @@ public sealed partial class DirectoryPruningBenchmarkHarness
 
         TestContext.Out.WriteLine(
             "criterion=issue-1133; kill_if=canonical_mismatch_or_visit_counts_growing_with_excluded_files; " +
-            $"fixed_allowed_directories=200; excluded_files=0/800/8000; result=PASS");
+            "fixed_allowed_directories=200; excluded_files=0/800/8000; result=PASS");
+    }
+
+    [Test]
+    [CancelAfter(600_000)]
+    public void MeasureDiscoveryAllowedDirectories()
+    {
+        WriteEnvironment();
+        TestContext.Out.WriteLine(
+            "shape: discovery; one project; N allowed directories of five .cs files each with no " +
+            "excluded segment; timing uses the public parsing/inventory API with the production " +
+            "ArchitectureFileSystem.Real, and enumeration requests are counted in an untimed pass.");
+
+        foreach (int count in new[] { 8, 200, 800 })
+        {
+            using Fixture fixture = new($"discovery-allowed-{count}");
+            for (int directory = 0; directory < count; directory++)
+            {
+                for (int file = 0; file < 5; file++)
+                {
+                    _ = fixture.Write($"D{directory:000}/F{file}.cs",
+                        $"namespace Allowed; public class A{directory}_{file} {{}}");
+                }
+            }
+
+            List<double> parseMs = [];
+            List<double> inventoryMs = [];
+            for (int sample = 0; sample < SampleCount; sample++)
+            {
+                var stopwatch = Stopwatch.StartNew();
+                _ = ArchitectureProjectFileParser.Parse(
+                    fixture.ProjectPath, ArchitectureFileSystem.Real, benchmarkWorkObserver: null);
+                stopwatch.Stop();
+                parseMs.Add(stopwatch.Elapsed.TotalMilliseconds);
+
+                stopwatch.Restart();
+                using ArchitectureProjectSourceInventory inventory = new(ArchitectureFileSystem.Real, null, null);
+                _ = inventory.BeginProject(fixture.ProjectDirectory);
+                stopwatch.Stop();
+                inventoryMs.Add(stopwatch.Elapsed.TotalMilliseconds);
+            }
+
+            RecordingFileSystem requests = new(ArchitectureFileSystem.Real);
+            _ = ArchitectureProjectFileParser.Parse(fixture.ProjectPath, requests, benchmarkWorkObserver: null);
+            int parserRequests = requests.Requests.Count;
+            requests.Requests.Clear();
+            using (ArchitectureProjectSourceInventory inventory = new(requests, null, null))
+            {
+                _ = inventory.BeginProject(fixture.ProjectDirectory);
+            }
+
+            TestContext.Out.WriteLine(
+                $"shape=discovery-allowed; allowed_dirs={count}; " +
+                $"parse_ms_median={Median(parseMs):F3}; inventory_ms_median={Median(inventoryMs):F3}; " +
+                $"parser_enumeration_requests={parserRequests}; inventory_enumeration_requests={requests.Requests.Count}");
+        }
     }
 
     private static string Ineligibility(BuildStateSample sample)

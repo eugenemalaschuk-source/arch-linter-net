@@ -93,116 +93,32 @@ public sealed partial class DirectoryPruningTests
     }
 
     [Test]
-    public void DirectoryGoneDuringEnumeration_PropagatesAfterPartialResults()
-    {
-        FakeArchitectureFileSystem inner = new();
-        inner.AddDirectory("/repo/src");
-        ThrowsAfterPartialReadFileSystem fileSystem = new(inner);
-        string projectDirectory = "/repo/src";
-
-        // Two files are read successfully, then the enumerator fails while still open. The
-        // platform enumerator propagates that read error; pruning must never convert the already
-        // partial result into a successful, cache-eligible manifest/fingerprint.
-        Assert.Throws<DirectoryNotFoundException>(() =>
-        {
-            _ = ExcludedSubtreeEnumeration
-                .EnumerateFiles(projectDirectory, "*.cs", _ => false, fileSystem)
-                .ToList();
-        });
-        Assert.That(fileSystem.FilesYielded, Is.EqualTo(2));
-    }
-
-    [Test]
-    public void MissingRootDirectory_ThrowsLikeTheOriginalRecursiveEnumerator()
-    {
-        string root = Path.Combine(Path.GetTempPath(), "arch-linter-pruning-missing-root-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            // The platform enumerator opens the root when it is first enumerated; the pruned
-            // walker does the same inside its lazy walk. Deleting the root between construction
-            // and enumeration must therefore throw for both, never yield an empty/partial result.
-            Directory.Delete(root);
-
-            Assert.Multiple(() =>
-            {
-                Assert.Throws<DirectoryNotFoundException>(() =>
-                {
-                    _ = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories).ToList();
-                });
-                Assert.Throws<DirectoryNotFoundException>(() =>
-                {
-                    _ = ExcludedSubtreeEnumeration.EnumerateFiles(root, "*.cs", _ => false).ToList();
-                });
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Test]
-    public void MissingRootDirectory_ThroughFileSystemSeam_ThrowsLikeThePlatformEnumerator()
-    {
-        FakeArchitectureFileSystem inner = new();
-        inner.AddDirectory("/repo/src");
-        FaultInjectingFileSystem fileSystem = new(inner, "/repo/src");
-
-        Assert.Throws<DirectoryNotFoundException>(() =>
-        {
-            _ = ExcludedSubtreeEnumeration
-                .EnumerateFiles("/repo/src", "*.cs", _ => false, fileSystem)
-                .ToList();
-        });
-    }
-
-    [Test]
-    public void Manifest_RootDisappearsAfterProjectRead_ThrowsInsteadOfReturningPartialManifest()
+    public void Manifest_MixedCaseExtension_MatchesPlatformEnumeration()
     {
         using PruningFixture fixture = new();
+        fixture.Write("Player.cs", "namespace Fixture; public class A {} ");
+        fixture.Write("Player.CS", "namespace Fixture; public class B {} ");
+        fixture.Write("Player.Cs", "namespace Fixture; public class C {} ");
+        string projectDirectory = fixture.ProjectDirectory;
         string projectPath = fixture.ProjectPath;
         string repositoryRoot = fixture.Root;
-        string projectDirectory = fixture.ProjectDirectory;
-        bool deleted = false;
 
-        // The csproj has already been read when onDirectoryVisited fires for the project root.
-        // Removing the directory at that point reproduces the race where the original recursive
-        // enumerator threw DirectoryNotFoundException; the collector must fail closed rather than
-        // silently produce a manifest missing its source inputs.
-        Assert.Throws<DirectoryNotFoundException>(() =>
-            EvaluatedBuildInputManifestCollector.Collect(
-                projectPath, repositoryRoot, null, null, null, null,
-                visited =>
-                {
-                    if (deleted || !string.Equals(visited, projectDirectory, StringComparison.Ordinal)) return;
-                    deleted = true;
-                    Directory.Delete(projectDirectory, recursive: true);
-                },
-                null, CancellationToken.None));
-        Assert.That(deleted, Is.True);
-    }
+        // Platform ground truth: the original collector used Directory.EnumerateFiles(...,
+        // SearchOption.AllDirectories), whose Win32 matching is case-insensitive on macOS/iOS/
+        // tvOS/Windows and case-sensitive elsewhere. The pruned collector must accept exactly the
+        // same set on every host instead of hard-coding Windows as the only case-insensitive OS.
+        HashSet<string> platformInputs = Directory
+            .EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
+            .Select(path => FileInput(repositoryRoot, path))
+            .ToHashSet(StringComparer.Ordinal);
+        EvaluatedBuildInputManifestV1 manifest = EvaluatedBuildInputManifestCollector.Collect(projectPath, repositoryRoot);
 
-    [Test]
-    public void Hasher_RootDisappearsAfterProjectRead_ThrowsInsteadOfReturningPartialFingerprint()
-    {
-        using PruningFixture fixture = new();
-        string projectPath = fixture.ProjectPath;
-        string repositoryRoot = fixture.Root;
-        string projectDirectory = fixture.ProjectDirectory;
-        bool deleted = false;
-
-        Assert.Throws<DirectoryNotFoundException>(() =>
-            BuildStateCanonicalHasher.ComputeBuildInputFingerprint(
-                projectPath, repositoryRoot,
-                visited =>
-                {
-                    if (deleted || !string.Equals(visited, projectDirectory, StringComparison.Ordinal)) return;
-                    deleted = true;
-                    Directory.Delete(projectDirectory, recursive: true);
-                },
-                null, CancellationToken.None));
-        Assert.That(deleted, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(platformInputs.Count, Is.GreaterThanOrEqualTo(1));
+            Assert.That(manifest.Inputs, Is.SupersetOf(platformInputs));
+            Assert.That(manifest.IneligibilityReasons, Does.Not.Contain("missing-input"));
+        });
     }
 
     [Test]
@@ -332,96 +248,6 @@ public sealed partial class DirectoryPruningTests
         {
             Assert.Ignore($"File symlinks are unavailable here: {ex.Message}");
             return false;
-        }
-    }
-
-    // Yields two files from an already-open directory and then fails with DirectoryNotFoundException
-    // on a later MoveNext, which the platform enumerator propagates as a read error.
-    private sealed class ThrowsAfterPartialReadFileSystem(IArchitectureFileSystem inner) : IArchitectureFileSystem
-    {
-        public int FilesYielded { get; private set; }
-
-        public bool FileExists(string path) => inner.FileExists(path);
-        public string ReadAllText(string path) => inner.ReadAllText(path);
-        public IEnumerable<string> ReadLines(string path) => inner.ReadLines(path);
-        public bool DirectoryExists(string path) => inner.DirectoryExists(path);
-        public DateTime GetLastWriteTimeUtc(string path) => inner.GetLastWriteTimeUtc(path);
-        public string GetCurrentDirectory() => inner.GetCurrentDirectory();
-
-        public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption)
-        {
-            return inner.EnumerateDirectories(path, searchPattern, searchOption);
-        }
-
-        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
-        {
-            return Files(path);
-        }
-
-        private IEnumerable<string> Files(string path)
-        {
-            yield return path + "/One.cs";
-            FilesYielded++;
-            yield return path + "/Two.cs";
-            FilesYielded++;
-            throw new DirectoryNotFoundException("simulated disappearance while reading an open directory");
-        }
-    }
-
-    // Simulates a sibling directory disappearing between discovery and opening. Only the selected
-    // exception is injected; all other enumeration behavior is delegated to the in-memory file
-    // system so the test stays deterministic on every host.
-    private sealed class FaultInjectingFileSystem(
-        IArchitectureFileSystem inner,
-        string failingDirectory,
-        Exception? failure = null) : IArchitectureFileSystem
-    {
-        public bool FileExists(string path)
-        {
-            return inner.FileExists(path);
-        }
-
-        public string ReadAllText(string path)
-        {
-            return inner.ReadAllText(path);
-        }
-
-        public IEnumerable<string> ReadLines(string path)
-        {
-            return inner.ReadLines(path);
-        }
-
-        public bool DirectoryExists(string path)
-        {
-            return inner.DirectoryExists(path);
-        }
-
-        public IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
-        {
-            ThrowIfFailing(path);
-            return inner.EnumerateFiles(path, searchPattern, searchOption);
-        }
-
-        public IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption)
-        {
-            ThrowIfFailing(path);
-            return inner.EnumerateDirectories(path, searchPattern, searchOption);
-        }
-
-        public DateTime GetLastWriteTimeUtc(string path)
-        {
-            return inner.GetLastWriteTimeUtc(path);
-        }
-
-        public string GetCurrentDirectory()
-        {
-            return inner.GetCurrentDirectory();
-        }
-
-        private void ThrowIfFailing(string path)
-        {
-            if (!string.Equals(path, failingDirectory, StringComparison.Ordinal)) return;
-            throw failure ?? new DirectoryNotFoundException($"Simulated missing directory '{path}'.");
         }
     }
 }

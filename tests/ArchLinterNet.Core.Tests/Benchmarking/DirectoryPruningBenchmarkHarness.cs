@@ -243,8 +243,31 @@ public sealed partial class DirectoryPruningBenchmarkHarness
             allocated.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - beforeAllocated));
         }
 
-        FingerprintObservations fingerprint = ObserveFingerprint(projectPath, root);
-        ManifestObservations manifest = ObserveManifest(projectPath, root);
+        FingerprintObservations observedFingerprint = ObserveFingerprint(projectPath, root);
+        ManifestObservations observedManifest = ObserveManifest(projectPath, root);
+
+        // Canonical outputs must come from the public production API. The observation callbacks
+        // route through the explicit walk, so assert that walk agrees with production before using
+        // its visit counters. This keeps parity evidence tied to the implementation being timed.
+        string publicFingerprint = BuildStateCanonicalHasher.ComputeBuildInputFingerprint(
+            projectPath, root, CancellationToken.None);
+        EvaluatedBuildInputManifestV1 publicManifest = EvaluatedBuildInputManifestCollector.Collect(
+            projectPath, root, cancellationToken: CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(observedFingerprint.Digest, Is.EqualTo(publicFingerprint));
+            Assert.That(observedManifest.Digest, Is.EqualTo(publicManifest.Digest));
+            Assert.That(observedManifest.Eligibility, Is.EqualTo(publicManifest.Eligibility));
+            Assert.That(observedManifest.Reasons, Is.EqualTo(publicManifest.IneligibilityReasons));
+            Assert.That(observedManifest.Inputs, Is.EqualTo(publicManifest.Inputs));
+        });
+
+        FingerprintObservations fingerprint = new(
+            publicFingerprint, observedFingerprint.Directories, observedFingerprint.Files);
+        ManifestObservations manifest = new(
+            publicManifest.Digest, publicManifest.Eligibility, publicManifest.IneligibilityReasons,
+            publicManifest.Inputs, observedManifest.Directories, observedManifest.Files);
         return new BuildStateSample(hashMs, manifestMs, allocated, fingerprint, manifest);
     }
 
@@ -316,7 +339,7 @@ public sealed partial class DirectoryPruningBenchmarkHarness
             modifiers: null);
         if (method is null)
         {
-            var manifest = EvaluatedBuildInputManifestCollector.Collect(
+            EvaluatedBuildInputManifestV1 manifest = EvaluatedBuildInputManifestCollector.Collect(
                 projectPath, root, cancellationToken: CancellationToken.None);
             return new ManifestObservations(
                 manifest.Digest, manifest.Eligibility, manifest.IneligibilityReasons, manifest.Inputs, -1, -1);
@@ -324,7 +347,7 @@ public sealed partial class DirectoryPruningBenchmarkHarness
 
         long directories = 0;
         long files = 0;
-        EvaluatedBuildInputManifestV1 result = (EvaluatedBuildInputManifestV1)method.Invoke(
+        var result = (EvaluatedBuildInputManifestV1)method.Invoke(
             null,
             [
                 projectPath, root, null, null, null, null,

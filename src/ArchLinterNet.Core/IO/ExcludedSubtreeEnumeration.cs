@@ -26,9 +26,13 @@ internal static class ExcludedSubtreeEnumeration
     // EnumerationOptions equivalent of Directory.EnumerateFiles(..., SearchOption.AllDirectories):
     // hidden/system entries are included and inaccessible directories propagate, rather than being
     // silently skipped as EnumerationOptions' default IgnoreInaccessible would do.
+    // Mirrors EnumerationOptions.CompatibleRecursive, which is what Directory.EnumerateFiles(...,
+    // SearchOption.AllDirectories) uses: Win32 pattern matching, all attributes included and
+    // inaccessible directories propagated.
     private static readonly EnumerationOptions _searchOptionAllDirectoriesOptions = new()
     {
         RecurseSubdirectories = true,
+        MatchType = MatchType.Win32,
         AttributesToSkip = 0,
         IgnoreInaccessible = false
     };
@@ -76,15 +80,28 @@ internal static class ExcludedSubtreeEnumeration
         string expression = options.MatchType == MatchType.Win32
             ? FileSystemName.TranslateWin32Expression(searchPattern)
             : searchPattern;
-        return new FileSystemEnumerable<string>(
-            root,
-            static (ref FileSystemEntry entry) => entry.ToFullPath(),
-            options)
+        // Method groups keep the ref-struct parameter typed without an explicit lambda parameter
+        // declaration, which the platform delegate requires and style inspections reject there.
+        return new FileSystemEnumerable<string>(root, FullPath, options)
         {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
-                !entry.IsDirectory && MatchesPattern(expression, entry.FileName, options),
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !isSubtreeExcluded(entry.ToFullPath())
+            ShouldIncludePredicate = Include,
+            ShouldRecursePredicate = Recurse
         };
+
+        static string FullPath(ref FileSystemEntry entry)
+        {
+            return entry.ToFullPath();
+        }
+
+        bool Include(ref FileSystemEntry entry)
+        {
+            return !entry.IsDirectory && MatchesPattern(expression, entry.FileName, options);
+        }
+
+        bool Recurse(ref FileSystemEntry entry)
+        {
+            return !isSubtreeExcluded(entry.ToFullPath());
+        }
     }
 
     // Enumeration through the discovery file-system seam. SearchOption.TopDirectoryOnly keeps the
@@ -98,6 +115,15 @@ internal static class ExcludedSubtreeEnumeration
         Action<string>? onDirectoryVisited = null,
         Action<string>? onFileVisited = null)
     {
+        // ArchitectureFileSystem.Real is the production implementation used by discovery. It
+        // delegates to Directory.EnumerateFiles/Directory.EnumerateDirectories, so route it through
+        // the native recursive enumerator too and avoid the two-scan walk on allowed directories.
+        // Custom in-memory file systems (and instrumented runs) keep the explicit walk.
+        if (fileSystem is ArchitectureFileSystem && onDirectoryVisited is null && onFileVisited is null)
+        {
+            return EnumerateFiles(root, searchPattern, isSubtreeExcluded, _searchOptionAllDirectoriesOptions);
+        }
+
         return Walk(
             root,
             isSubtreeExcluded,
@@ -212,8 +238,13 @@ internal static class ExcludedSubtreeEnumeration
     // needed here.
     private static bool MatchesPattern(string expression, ReadOnlySpan<char> name, EnumerationOptions options)
     {
+        // PathInternal.IsCaseSensitive is false on Windows, macOS, iOS and tvOS. Mirror that
+        // exactly: on a case-insensitive platform "*.cs" must also match ".CS" and ".Cs", or the
+        // manifest would silently drop valid inputs and still report VerifiedCacheEligible.
+        bool isCaseSensitive = !(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                                 || OperatingSystem.IsIOS() || OperatingSystem.IsTvOS());
         bool ignoreCase = options.MatchCasing == MatchCasing.CaseInsensitive
-            || (options.MatchCasing == MatchCasing.PlatformDefault && OperatingSystem.IsWindows());
+            || (options.MatchCasing == MatchCasing.PlatformDefault && !isCaseSensitive);
         return options.MatchType == MatchType.Win32
             ? FileSystemName.MatchesWin32Expression(expression, name, ignoreCase)
             : FileSystemName.MatchesSimpleExpression(expression, name, ignoreCase);
