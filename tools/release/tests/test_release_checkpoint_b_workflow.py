@@ -36,3 +36,18 @@ def test_release_checkpoint_b_matrix_matches_required_shard_inventory() -> None:
         shard_id: f"test-packed-artifact-{shard_id}"
         for shard_id in _REQUIRED_SHARDS
     }
+
+
+def test_release_checkpoint_b_uses_supported_apple_silicon_runner() -> None:
+    workflow = _RELEASE_WORKFLOW.read_text(encoding="utf-8")
+    platform_matrix = workflow.split("        platform:\n", maxsplit=1)[1].split(
+        "        shard:\n", maxsplit=1
+    )[0]
+    apple_silicon_platform = (
+        "          - id: macos-arm64\n"
+        "            runner: macos-15\n"
+        "            shell: zsh\n"
+    )
+
+    assert apple_silicon_platform in platform_matrix
+    assert "runner: macos-14" not in platform_matrix
