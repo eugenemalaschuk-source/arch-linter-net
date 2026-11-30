@@ -651,17 +651,20 @@ def test_shipped_declarations_preserve_reviewed_release_authorities() -> None:
     }
 
     maintenance_010 = by_target["0.10.1"]
-    assert maintenance_010["declaration_id"] == "v0.10.1-badge-producer-attempt-correction"
+    assert maintenance_010["declaration_id"] == "v0.10.1-health-and-source-evidence-stabilization"
     assert maintenance_010["story"] == 1120
     assert {item["issue"] for item in maintenance_010["required_items"]} == {
-        1105, 1116, 1117,
+        1105, 1116, 1117, 1163, 1174,
     }
     assert maintenance_010["excluded_items"] == []
-    assert {item["issue"] for item in maintenance_010["delivered_items"]} == {1112, 1119}
+    assert {item["issue"] for item in maintenance_010["delivered_items"]} == {1112, 1119, 1121}
     maintenance_comment = " ".join(maintenance_010["_comment"])
-    assert "five commits after v0.10.0" in maintenance_comment
-    assert "no unrelated v0.11 product capability" in maintenance_comment
-    assert "no version_override is needed" in maintenance_comment
+    assert "corrective maintenance for the published v0.10.0 capability line" in maintenance_comment
+    assert "after the #1177 squash merge" in maintenance_comment
+    assert "No unrelated next-minor capability is included." in maintenance_comment
+    assert "without version_override" in maintenance_comment
+    assert "one normal publish=true workflow run" in maintenance_comment
+    assert "skip a separate publish=false dry-run" in maintenance_comment
 
 
 def test_shipped_patch_resolves_prerequisites_without_requiring_deferred_adoption(
