@@ -263,8 +263,7 @@ public sealed partial class DirectoryPruningBenchmarkHarness
             Assert.That(observedManifest.Inputs, Is.EqualTo(publicManifest.Inputs));
         });
 
-        FingerprintObservations fingerprint = new(
-            publicFingerprint, observedFingerprint.Directories, observedFingerprint.Files);
+        FingerprintObservations fingerprint = observedFingerprint with { Digest = publicFingerprint };
         ManifestObservations manifest = new(
             publicManifest.Digest, publicManifest.Eligibility, publicManifest.IneligibilityReasons,
             publicManifest.Inputs, observedManifest.Directories, observedManifest.Files);

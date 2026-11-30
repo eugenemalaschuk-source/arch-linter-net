@@ -1,7 +1,6 @@
 using ArchLinterNet.Core.BuildState;
 using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.IO;
-using ArchLinterNet.Core.IO.Abstractions;
 using NUnit.Framework;
 
 namespace ArchLinterNet.Core.Tests;
@@ -114,7 +113,7 @@ public sealed partial class DirectoryPruningTests
             RecurseSubdirectories = true,
             AttributesToSkip = FileAttributes.ReparsePoint
         };
-        HashSet<string> expectedSources = Directory
+        var expectedSources = Directory
             .EnumerateFiles(projectDirectory, "*.cs", originalOptions)
             .Select(path => FileInput(repositoryRoot, path))
             .ToHashSet(StringComparer.Ordinal);
