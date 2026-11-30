@@ -132,6 +132,41 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
     }
 
     [Test]
+    public void CompileInventory_UsesPolicyConfigurationAndTargetFramework()
+    {
+        var resolver = new FakeResolver(_root);
+        resolver.Include("src/Runtime/Runtime.csproj", _owned);
+
+        _ = Prepare(
+            "Fixture", ["src/Runtime"], [Project("src/Runtime/Runtime.csproj", "Runtime")],
+            resolver, configuration: "Release", targetFramework: "net10.0");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolver.LastConfiguration, Is.EqualTo("Release"));
+            Assert.That(resolver.LastTargetFramework, Is.EqualTo("net10.0"));
+        });
+    }
+
+    [Test]
+    public void MultiTargetedProjectWithoutPolicyFramework_ReportsUnknownWithoutEvaluating()
+    {
+        var resolver = new FakeResolver(_root);
+        ArchitectureDiscoveredProject multiTargeted =
+            Project("src/Runtime/Runtime.csproj", "Runtime", ["net9.0", "net10.0"]);
+
+        ArchitectureMethodBodyPreparation preparation =
+            Prepare("Fixture", ["src/Runtime"], [multiTargeted], resolver);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preparation.SourceAssemblyHint, Is.Null);
+            Assert.That(preparation.FallbackReason, Does.Contain("analysis.target_framework is not set"));
+            Assert.That(resolver.CallCount, Is.Zero);
+        });
+    }
+
+    [Test]
     public void ColdSession_ResolvesEveryDiscoveredProjectOnceAndReusesItWithinTheSession()
     {
         var resolver = new FakeResolver(_root);
@@ -165,7 +200,9 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
         string layerNamespace,
         string[] sourceRoots,
         ArchitectureDiscoveredProject[] projects,
-        FakeResolver resolver)
+        FakeResolver resolver,
+        string configuration = "Debug",
+        string? targetFramework = null)
     {
         using ArchitectureMethodBodyPreparationCache cache = new(projectRoslynContextResolver: resolver);
         var discovery = new ProjectDiscoveryResult(
@@ -177,11 +214,13 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
 
         return cache.Prepare(
             _root, new ArchitectureLayer { Namespace = layerNamespace }, sourceRoots,
-            preprocessorSymbols: null, discovery, "Debug", CancellationToken.None, benchmarkWorkObserver: null);
+            preprocessorSymbols: null, discovery, configuration, CancellationToken.None,
+            benchmarkWorkObserver: null, targetFramework);
     }
 
-    private ArchitectureDiscoveredProject Project(string relativePath, string assemblyName) =>
-        new(relativePath, assemblyName, _targetFrameworks);
+    private ArchitectureDiscoveredProject Project(
+        string relativePath, string assemblyName, IReadOnlyList<string>? frameworks = null) =>
+        new(relativePath, assemblyName, frameworks ?? _targetFrameworks);
 
     private sealed class FakeResolver : IArchitectureProjectRoslynContextResolver
     {
@@ -194,6 +233,10 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
         }
 
         public int CallCount { get; private set; }
+
+        public string? LastConfiguration { get; private set; }
+
+        public string? LastTargetFramework { get; private set; }
 
         public void Include(string projectRelativePath, params string[] sourceFiles)
         {
@@ -208,10 +251,15 @@ public sealed class ArchitectureMethodBodyOwnershipResolutionTests
         }
 
         public ArchitectureProjectRoslynResolution Resolve(
-            string projectAbsolutePath, CancellationToken cancellationToken = default)
+            string projectAbsolutePath,
+            string configuration,
+            string? targetFramework,
+            CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             CallCount++;
+            LastConfiguration = configuration;
+            LastTargetFramework = targetFramework;
             string key = Path.GetFullPath(projectAbsolutePath).Replace('\\', '/');
             if (!_compileFiles.TryGetValue(key, out List<string>? files))
             {

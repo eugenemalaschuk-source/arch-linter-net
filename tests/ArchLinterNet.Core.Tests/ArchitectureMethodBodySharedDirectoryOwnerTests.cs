@@ -236,6 +236,24 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
         });
     }
 
+    [TestCase("Debug", "FirstIce.Split.Runtime")]
+    [TestCase("Release", "FirstIce.Split.Editor")]
+    public void Prepare_ConditionalCompileItems_FollowTheAnalysedConfiguration(
+        string configuration, string expectedOwner)
+    {
+        ArchitectureDiscoveredProject runtime = new(SplitRuntimeProjectPath, "FirstIce.Split.Runtime", _targetFrameworks);
+        ArchitectureDiscoveredProject editor = new(SplitEditorProjectPath, "FirstIce.Split.Editor", _targetFrameworks);
+
+        ArchitectureMethodBodyPreparation preparation = PrepareWithProjects(
+            "FirstIce.Split.ConfigScope", ["Assets/Split/Runtime"], [runtime, editor], configuration);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preparation.SourceAssemblyHint, Is.EqualTo(expectedOwner));
+            Assert.That(preparation.FallbackReason, Is.Null);
+        });
+    }
+
     [Test]
     public void Prepare_PartiallyUnevaluatedCompilerInventories_DoNotClaimAUniqueOwner()
     {
@@ -266,7 +284,8 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     private ArchitectureMethodBodyPreparation PrepareWithProjects(
         string layerNamespace,
         string[] sourceRoots,
-        ArchitectureDiscoveredProject[] projects)
+        ArchitectureDiscoveredProject[] projects,
+        string buildConfiguration = "Debug")
     {
         var projectDiscovery = new ProjectDiscoveryResult(
             Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
@@ -283,7 +302,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             sourceRoots,
             preprocessorSymbols: null,
             projectDiscovery,
-            buildConfiguration: "Debug",
+            buildConfiguration,
             cancellationToken: CancellationToken.None,
             benchmarkWorkObserver: observer);
     }
@@ -321,6 +340,9 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
               <ItemGroup>
                 <Compile Include="Shared.cs" />
               </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+                <Compile Include="ConfigScoped.cs" />
+              </ItemGroup>
             </Project>
             """);
 
@@ -335,6 +357,9 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
                 <Compile Include="EditorOwned.cs" />
                 <Compile Include="../Runtime/Shared.cs" Link="Shared.cs" />
                 <Compile Include="../Runtime/LinkedFromRuntime.cs" Link="LinkedFromRuntime.cs" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <Compile Include="../Runtime/ConfigScoped.cs" Link="ConfigScoped.cs" />
               </ItemGroup>
             </Project>
             """);
@@ -354,6 +379,15 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             public static class LinkedFromRuntime
             {
                 public static void Build() => System.Console.WriteLine("physical runtime dir, linked only by editor");
+            }
+            """);
+
+        File.WriteAllText(Path.Combine(runtime, "ConfigScoped.cs"), """
+            namespace FirstIce.Split.ConfigScope;
+
+            public static class ConfigScoped
+            {
+                public static void Build() { }
             }
             """);
 

@@ -6,7 +6,7 @@ Resolves accurate per-project Roslyn compilation context (real project/package/f
 ## Requirements
 
 ### Requirement: Resolve project-aware compilation context via MSBuild design-time build
-The system SHALL, for a discovered project (from `analysis.solution`/`analysis.projects`), run an MSBuild design-time build (without invoking the compiler) to resolve that project's real `Compile`-item source files and its fully resolved reference assembly paths (project references' build outputs, package references, and framework references for its actual target framework), without invoking `dotnet build` or `dotnet restore` itself. The evaluation SHALL use an isolated MSBuild `CleanFile` manifest and SHALL NOT delete or rewrite an existing selected primary build output at any time. Every returned reference assembly path SHALL remain available after the resolver returns.
+The system SHALL, for a discovered project (from `analysis.solution`/`analysis.projects`), run an MSBuild design-time build (without invoking the compiler) to resolve that project's real `Compile`-item source files and its fully resolved reference assembly paths (project references' build outputs, package references, and framework references for its actual target framework), without invoking `dotnet build` or `dotnet restore` itself. The evaluation SHALL use the configuration declared by `analysis.configuration` (default `Debug`) and a single target framework selected from project discovery and `analysis.target_framework`, passed as MSBuild global properties. When no single target framework can be determined, the system SHALL return a failure result naming the project and the reason instead of using an arbitrary evaluation result; directory containment SHALL NOT replace an indeterminate build context. The evaluation SHALL use an isolated MSBuild `CleanFile` manifest and SHALL NOT delete or rewrite an existing selected primary build output at any time. Every returned reference assembly path SHALL remain available after the resolver returns.
 
 #### Scenario: Successful design-time build
 - **WHEN** a discovered project has already been restored (its assets file is present) and its MSBuild design-time build succeeds
@@ -39,6 +39,22 @@ The system SHALL, for a discovered project (from `analysis.solution`/`analysis.p
 #### Scenario: Resolution is not attempted without project discovery
 - **WHEN** `analysis.solution` and `analysis.projects` are both unset
 - **THEN** the resolver is never invoked and no MSBuild evaluation occurs
+
+#### Scenario: Configuration-scoped compile items
+- **WHEN** a policy sets `analysis.configuration: Release` and a project's `Compile` items differ between Debug and Release
+- **THEN** the resolver evaluates the Release inventory and method-body ownership uses only that inventory
+
+#### Scenario: Explicit target framework selection
+- **WHEN** `analysis.target_framework` is set to a framework declared by the project
+- **THEN** the resolver evaluates that framework's compile inventory and references only
+
+#### Scenario: Multi-targeted project without a selected framework
+- **WHEN** a project declares several target frameworks and `analysis.target_framework` is not set
+- **THEN** resolution fails with a diagnostic naming the project and the need for `analysis.target_framework`, and no source assembly is attributed
+
+#### Scenario: Selected framework not declared by the project
+- **WHEN** `analysis.target_framework` names a framework the project does not declare
+- **THEN** resolution fails with a diagnostic naming the project and the requested framework, and no source assembly is attributed
 
 ### Requirement: Map matched source files to an owning discovered project
 The system SHALL determine a method-body contract's owning discovered project from evaluated project `Compile` inventories whenever any inventory is available: exactly one distinct verified owner yields that owner; several verified owners, no verified owner, or a verified owner combined with an unevaluated potential owner yields no owner. Project-directory containment SHALL be used only when no evaluated compile inventory can be consulted for any candidate project, and physical location SHALL NOT be treated as proof of exclusive compile ownership. A directory fallback SHALL be valid only when every matched source file has exactly one nearest project and that project is the same for all matched files.

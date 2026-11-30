@@ -70,7 +70,8 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         ProjectDiscoveryResult? projectDiscovery,
         string buildConfiguration,
         CancellationToken cancellationToken,
-        BenchmarkWorkObserver? benchmarkWorkObserver)
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        string? targetFramework = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -109,6 +110,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                     projectDiscovery.DiscoveredProjects,
                     inventory.SourceFiles,
                     buildConfiguration,
+                    targetFramework,
                     cancellationToken,
                     benchmarkWorkObserver));
 
@@ -126,7 +128,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                 string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, owner.Path));
                 ownerProjectPath = resolvedProjectPath;
                 ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
-                    repositoryRoot, owner, buildConfiguration, cancellationToken, benchmarkWorkObserver);
+                    repositoryRoot, owner, buildConfiguration, targetFramework, cancellationToken, benchmarkWorkObserver);
 
                 if (resolution.Succeeded)
                 {
@@ -244,6 +246,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
         IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
         string buildConfiguration,
+        string? targetFramework,
         CancellationToken cancellationToken,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
@@ -298,7 +301,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         }
 
         return ResolveCompileOwner(
-            repositoryRoot, discoveredProjects, matchedFiles, buildConfiguration,
+            repositoryRoot, discoveredProjects, matchedFiles, buildConfiguration, targetFramework,
             directoryOwner, directoryOwnerPaths, directoryOwnerUnverifiable,
             cancellationToken, benchmarkWorkObserver);
     }
@@ -308,6 +311,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
         IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
         string buildConfiguration,
+        string? targetFramework,
         ArchitectureDiscoveredProject? directoryOwner,
         HashSet<string> directoryOwnerPaths,
         bool directoryOwnerUnverifiable,
@@ -322,8 +326,14 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         foreach (ArchitectureDiscoveredProject project in discoveredProjects)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            string projectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
+            if (SelectTargetFramework(projectPath, project.TargetFrameworks, targetFramework, out string? contextFailure) is null)
+            {
+                return new(null, $"compile ownership cannot be verified: {contextFailure}");
+            }
+
             ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
-                repositoryRoot, project, buildConfiguration, cancellationToken, benchmarkWorkObserver);
+                repositoryRoot, project, buildConfiguration, targetFramework, cancellationToken, benchmarkWorkObserver);
             if (!resolution.Succeeded || resolution.Context is null)
             {
                 candidates.Add((project, null));
@@ -397,12 +407,20 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         string repositoryRoot,
         ArchitectureDiscoveredProject project,
         string buildConfiguration,
+        string? targetFramework,
         CancellationToken cancellationToken,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
         string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
+        string? selectedFramework = SelectTargetFramework(
+            resolvedProjectPath, project.TargetFrameworks, targetFramework, out string? failureReason);
+        if (selectedFramework is null)
+        {
+            return ArchitectureProjectRoslynResolution.Failure(failureReason!);
+        }
+
         var projectContextKey = ProjectContextKey.Create(
-            resolvedProjectPath, buildConfiguration, project.TargetFrameworks);
+            resolvedProjectPath, buildConfiguration, [selectedFramework]);
         return GetOrCreate(
             _projectContexts,
             projectContextKey,
@@ -410,11 +428,48 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 benchmarkWorkObserver?.RecordMethodBodyBuildContextResolution();
-                ArchitectureProjectRoslynResolution result =
-                    _projectRoslynContextResolver.Resolve(resolvedProjectPath, cancellationToken);
+                ArchitectureProjectRoslynResolution result = _projectRoslynContextResolver.Resolve(
+                    resolvedProjectPath, buildConfiguration, selectedFramework, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return result;
             });
+    }
+
+    private static string? SelectTargetFramework(
+        string projectPath,
+        IReadOnlyList<string> declaredFrameworks,
+        string? requestedFramework,
+        out string? failureReason)
+    {
+        if (declaredFrameworks.Count == 0)
+        {
+            failureReason = $"project '{projectPath}' declares no target framework";
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requestedFramework))
+        {
+            string? match = declaredFrameworks.FirstOrDefault(framework =>
+                string.Equals(framework, requestedFramework, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                failureReason = $"analysis.target_framework '{requestedFramework}' is not declared by project '{projectPath}'";
+                return null;
+            }
+
+            failureReason = null;
+            return match;
+        }
+
+        if (declaredFrameworks.Count == 1)
+        {
+            failureReason = null;
+            return declaredFrameworks[0];
+        }
+
+        failureReason = $"project '{projectPath}' is multi-targeted and analysis.target_framework is not set; " +
+            "a single compile inventory cannot be determined";
+        return null;
     }
 
     private static string NormalizeFullPath(string repositoryRoot, string path)
