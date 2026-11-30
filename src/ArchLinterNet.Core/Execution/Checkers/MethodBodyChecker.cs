@@ -28,7 +28,10 @@ internal static class MethodBodyChecker
             context.AnalysisContext.ProjectDiscovery,
             context.ResolvedBuildConfiguration,
             context.AnalysisContext.CancellationToken,
-            context.BenchmarkWorkObserver);
+            context.BenchmarkWorkObserver,
+            string.IsNullOrWhiteSpace(context.Document.Analysis.TargetFramework)
+                ? null
+                : context.Document.Analysis.TargetFramework);
 
         IReadOnlyList<ArchitectureViolation> roslynViolations = ArchitectureSourceScanner.FindMethodBodyViolationsWithObserver(
             new ArchitectureMethodBodyScanRequest

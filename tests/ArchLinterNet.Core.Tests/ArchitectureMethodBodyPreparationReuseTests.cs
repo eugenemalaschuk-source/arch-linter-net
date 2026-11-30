@@ -127,7 +127,7 @@ public sealed partial class ArchitectureMethodBodyPreparationReuseTests
             Assert.That(observer.MethodBodyOwnershipLookups, Is.EqualTo(1));
             Assert.That(observer.MethodBodyOwnershipProjectDirectories, Is.EqualTo(2));
             Assert.That(observer.MethodBodyOwnershipComparisons, Is.EqualTo(4));
-            Assert.That(observer.MethodBodyBuildContextResolutions, Is.EqualTo(1));
+            Assert.That(observer.MethodBodyBuildContextResolutions, Is.EqualTo(2));
             Assert.That(observer.MethodBodySyntaxTreeParseCalls, Is.EqualTo(2));
             Assert.That(observer.MethodBodyCompilationCalls, Is.EqualTo(1));
             Assert.That(observer.MethodBodySyntaxTrees, Is.EqualTo(2));

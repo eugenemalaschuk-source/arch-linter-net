@@ -323,12 +323,6 @@ public sealed class ArchitectureAnalysisSessionMethodBodyProjectAwareTests
             },
         };
 
-        var context = new ArchitectureAnalysisContext(
-            _fixtureRoot, Array.Empty<Assembly>(), Array.Empty<string>(), Array.Empty<string>(),
-            projectDiscovery: projectDiscovery);
-
-        var session = new ArchitectureAnalysisSession(context, document, null, false, null);
-
         var contract = new ArchitectureMethodBodyContract
         {
             Name = "no-console-writeline-not-restored",
@@ -336,13 +330,26 @@ public sealed class ArchitectureAnalysisSessionMethodBodyProjectAwareTests
             Source = "not_restored",
             ForbiddenCalls = new List<string> { "Console.WriteLine" },
         };
+        document.Contracts.StrictMethodBody.Add(contract);
 
+        var context = new ArchitectureAnalysisContext(
+            _fixtureRoot, Array.Empty<Assembly>(), Array.Empty<string>(), Array.Empty<string>(),
+            projectDiscovery: projectDiscovery);
+
+        var session = new ArchitectureAnalysisSession(context, document, null, false, null);
+
+        int cursor = session.FindingIdentityCursor;
         List<ArchitectureViolation> violations = session.CheckMethodBodyContract(contract);
 
         Assert.That(violations.Any(v => v.ForbiddenNamespace == "project-aware analysis fallback"), Is.True,
             "Expected an explicit fallback diagnostic since discovery was configured but the project was never restored.");
         Assert.That(violations.Any(v => v.ForbiddenReferences.Any(r => r.Contains("Console.WriteLine"))), Is.True,
             "The lightweight fallback compilation should still detect the violation.");
+
+        ArchitectureViolation detected = violations.First(v => v.ForbiddenReferences.Any(r => r.Contains("Console.WriteLine")));
+        IReadOnlyList<ArchitectureViolation> attached = session.AttachFindingIdentities([detected], cursor);
+        Assert.That(attached[0].Identity?.SourceAssembly, Is.EqualTo("Fixture.NotRestored"),
+            "The all-inventories-unavailable directory fallback must keep the pre-PR source-assembly identity so existing baselines and ignores still match.");
     }
 
     // PR #375 review: ResolveOwningProject materialized discovered-project directories (and ran
