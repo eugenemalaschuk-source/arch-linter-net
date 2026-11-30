@@ -1087,7 +1087,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--analyzed-sha", help="Full revision analyzed by the baseline scan")
     parser.add_argument("--output", type=Path, help="Output path for --build-baseline")
     args = parser.parse_args(argv)
-    if args.build_baseline is None:
+    if not args.build_baseline:
         if args.analyzed_sha or args.output:
             parser.error("--analyzed-sha and --output require --build-baseline")
         return publish()
