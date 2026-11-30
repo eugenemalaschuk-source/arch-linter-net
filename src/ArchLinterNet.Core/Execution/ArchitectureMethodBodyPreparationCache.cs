@@ -15,6 +15,10 @@ internal sealed record ArchitectureMethodBodyPreparation(
     string? SourceAssemblyHint,
     string? FallbackReason);
 
+internal sealed record MethodBodyProjectOwnership(
+    ArchitectureDiscoveredProject? Project,
+    string? UnknownReason);
+
 // Immutable source/build/Roslyn inputs are shared only for the lifetime of one analysis session.
 // The session treats repository inputs as a snapshot; callers should create a new session after
 // changing source files or project metadata.
@@ -27,7 +31,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
     private readonly Dictionary<SourceInventoryKey, Lazy<SourceInventory>> _sourceInventories = new();
 
-    private readonly Dictionary<SourceInventoryKey, Lazy<ArchitectureDiscoveredProject?>> _owners = new();
+    private readonly Dictionary<SourceInventoryKey, Lazy<MethodBodyProjectOwnership>> _owners = new();
 
     private readonly Dictionary<ProjectContextKey, Lazy<ArchitectureProjectRoslynResolution>> _projectContexts = new();
 
@@ -94,49 +98,45 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
         if (projectDiscovery is { DiscoveredProjects.Count: > 0 })
         {
-            owner = GetOrCreate(
+            MethodBodyProjectOwnership ownership = GetOrCreate(
                 _owners,
                 inventoryKey,
                 () => ResolveOwningProject(
                     repositoryRoot,
                     projectDiscovery.DiscoveredProjects,
                     inventory.SourceFiles,
+                    buildConfiguration,
                     cancellationToken,
                     benchmarkWorkObserver));
 
+            owner = ownership.Project;
             if (owner is null)
             {
-                fallbackReason = "no single discovered project owns this contract's source files (files span zero or multiple discovered project directories)";
+                fallbackReason = ownership.UnknownReason
+                    ?? "no single discovered project owns this contract's source files (files span zero or multiple discovered project directories)";
             }
             else
             {
-                sourceAssemblyHint = owner.AssemblyName;
                 string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, owner.Path));
-                ownerProjectPath = resolvedProjectPath;
-                var projectContextKey = ProjectContextKey.Create(
-                    resolvedProjectPath, buildConfiguration, owner.TargetFrameworks);
+                ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
+                    repositoryRoot, owner, buildConfiguration, cancellationToken, benchmarkWorkObserver);
 
-                ArchitectureProjectRoslynResolution resolution = GetOrCreate(
-                    _projectContexts,
-                    projectContextKey,
-                    () =>
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        benchmarkWorkObserver?.RecordMethodBodyBuildContextResolution();
-                        ArchitectureProjectRoslynResolution result =
-                            _projectRoslynContextResolver.Resolve(resolvedProjectPath, cancellationToken);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        return result;
-                    });
-
-                if (resolution.Succeeded)
+                if (resolution.Succeeded
+                    && CompileOwnsAllSourceFiles(repositoryRoot, resolution.Context!, inventory.SourceFiles, cancellationToken))
                 {
+                    sourceAssemblyHint = owner.AssemblyName;
+                    ownerProjectPath = resolvedProjectPath;
                     explicitReferencePaths = resolution.Context!.ReferenceAssemblyPaths;
                 }
-                else
+                else if (!resolution.Succeeded)
                 {
                     fallbackReason =
                         $"project '{owner.Path}' could not be evaluated for project-aware Roslyn analysis: {resolution.FailureReason}";
+                }
+                else
+                {
+                    owner = null;
+                    fallbackReason = "evaluated project compile inventory does not contain all of this contract's source files";
                 }
             }
         }
@@ -240,10 +240,11 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         }
     }
 
-    private static ArchitectureDiscoveredProject? ResolveOwningProject(
+    private MethodBodyProjectOwnership ResolveOwningProject(
         string repositoryRoot,
         IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
         IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
+        string buildConfiguration,
         CancellationToken cancellationToken,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
@@ -258,34 +259,171 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
                 repositoryRoot, Path.GetDirectoryName(project.Path) ?? string.Empty)))));
         }
 
-        HashSet<string> owningProjectPaths = new(StringComparer.OrdinalIgnoreCase);
-        ArchitectureDiscoveredProject? owner = null;
+        HashSet<string> directoryOwnerPaths = new(StringComparer.OrdinalIgnoreCase);
+        ArchitectureDiscoveredProject? directoryOwner = null;
+        bool ambiguousOrMissing = false;
         foreach (ArchitectureMethodBodySourceFile sourceFile in matchedFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string fileDirectory = NormalizeDirectory(
                 Path.GetDirectoryName(Path.GetFullPath(sourceFile.Path)) ?? string.Empty);
 
-            ArchitectureDiscoveredProject? bestMatch = null;
+            List<ArchitectureDiscoveredProject> bestMatches = new();
             int bestLength = -1;
             foreach ((ArchitectureDiscoveredProject candidate, string candidateDirectory) in projectDirectories)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 benchmarkWorkObserver?.RecordMethodBodyOwnershipComparison();
-                if (fileDirectory.StartsWith(candidateDirectory, StringComparison.OrdinalIgnoreCase)
-                    && candidateDirectory.Length > bestLength)
+                if (!fileDirectory.StartsWith(candidateDirectory, StringComparison.OrdinalIgnoreCase)) continue;
+                if (candidateDirectory.Length > bestLength)
                 {
-                    bestMatch = candidate;
                     bestLength = candidateDirectory.Length;
+                    bestMatches.Clear();
                 }
+
+                if (candidateDirectory.Length == bestLength) bestMatches.Add(candidate);
             }
 
-            if (bestMatch is null) return null;
-            owningProjectPaths.Add(bestMatch.Path);
-            owner = bestMatch;
+            if (bestMatches.Count != 1) ambiguousOrMissing = true;
+            foreach (ArchitectureDiscoveredProject bestMatch in bestMatches)
+            {
+                directoryOwnerPaths.Add(bestMatch.Path);
+                directoryOwner ??= bestMatch;
+            }
         }
 
-        return owningProjectPaths.Count == 1 ? owner : null;
+        if (!ambiguousOrMissing && directoryOwnerPaths.Count == 1 && directoryOwner is not null)
+        {
+            return new(directoryOwner, null);
+        }
+
+        return ResolveCompileOwner(
+            repositoryRoot, discoveredProjects, matchedFiles, buildConfiguration,
+            directoryOwner, directoryOwnerPaths, cancellationToken, benchmarkWorkObserver);
+    }
+
+    private MethodBodyProjectOwnership ResolveCompileOwner(
+        string repositoryRoot,
+        IReadOnlyCollection<ArchitectureDiscoveredProject> discoveredProjects,
+        IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
+        string buildConfiguration,
+        ArchitectureDiscoveredProject? directoryOwner,
+        HashSet<string> directoryOwnerPaths,
+        CancellationToken cancellationToken,
+        BenchmarkWorkObserver? benchmarkWorkObserver)
+    {
+        List<(ArchitectureDiscoveredProject Project, HashSet<string> CompileFiles)> evaluated =
+            new(discoveredProjects.Count);
+        foreach (ArchitectureDiscoveredProject project in discoveredProjects)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArchitectureProjectRoslynResolution resolution = ResolveProjectContext(
+                repositoryRoot, project, buildConfiguration, cancellationToken, benchmarkWorkObserver);
+            if (!resolution.Succeeded || resolution.Context is null) continue;
+
+            HashSet<string> compileFiles = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string sourceFile in resolution.Context.SourceFilePaths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                compileFiles.Add(NormalizeFullPath(repositoryRoot, sourceFile));
+            }
+
+            evaluated.Add((project, compileFiles));
+        }
+
+        if (evaluated.Count == 0)
+        {
+            return new(
+                directoryOwnerPaths.Count == 1 ? directoryOwner : null,
+                directoryOwnerPaths.Count == 1
+                    ? null
+                    : "no evaluated project compile inventory is available and source files span zero or multiple discovered project directories");
+        }
+
+        HashSet<string> owningProjectPaths = new(StringComparer.OrdinalIgnoreCase);
+        ArchitectureDiscoveredProject? owner = null;
+        foreach (ArchitectureMethodBodySourceFile sourceFile in matchedFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string normalizedSourceFile = NormalizeFullPath(repositoryRoot, sourceFile.Path);
+            ArchitectureDiscoveredProject? fileOwner = null;
+            foreach ((ArchitectureDiscoveredProject project, HashSet<string> compileFiles) in evaluated)
+            {
+                if (!compileFiles.Contains(normalizedSourceFile)) continue;
+                if (fileOwner is not null)
+                {
+                    return new(null,
+                        $"source file '{sourceFile.Path}' is shared by multiple evaluated project compile inventories");
+                }
+
+                fileOwner = project;
+            }
+
+            if (fileOwner is null)
+            {
+                return new(null,
+                    $"evaluated project compile inventories contain none of this contract's source files ('{sourceFile.Path}')");
+            }
+
+            owningProjectPaths.Add(fileOwner.Path);
+            owner = fileOwner;
+        }
+
+        return owningProjectPaths.Count == 1
+            ? new(owner!, null)
+            : new(null, "this contract's source files have multiple evaluated project compile owners");
+    }
+
+    private ArchitectureProjectRoslynResolution ResolveProjectContext(
+        string repositoryRoot,
+        ArchitectureDiscoveredProject project,
+        string buildConfiguration,
+        CancellationToken cancellationToken,
+        BenchmarkWorkObserver? benchmarkWorkObserver)
+    {
+        string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
+        ProjectContextKey projectContextKey = ProjectContextKey.Create(
+            resolvedProjectPath, buildConfiguration, project.TargetFrameworks);
+        return GetOrCreate(
+            _projectContexts,
+            projectContextKey,
+            () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                benchmarkWorkObserver?.RecordMethodBodyBuildContextResolution();
+                ArchitectureProjectRoslynResolution result =
+                    _projectRoslynContextResolver.Resolve(resolvedProjectPath, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return result;
+            });
+    }
+
+    private static bool CompileOwnsAllSourceFiles(
+        string repositoryRoot,
+        ArchitectureProjectRoslynContext context,
+        IReadOnlyList<ArchitectureMethodBodySourceFile> matchedFiles,
+        CancellationToken cancellationToken)
+    {
+        HashSet<string> compileFiles = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string sourceFile in context.SourceFilePaths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            compileFiles.Add(NormalizeFullPath(repositoryRoot, sourceFile));
+        }
+
+        foreach (ArchitectureMethodBodySourceFile matchedFile in matchedFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!compileFiles.Contains(NormalizeFullPath(repositoryRoot, matchedFile.Path))) return false;
+        }
+
+        return true;
+    }
+
+    private static string NormalizeFullPath(string repositoryRoot, string path)
+    {
+        return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(repositoryRoot, path))
+            .Replace('\\', '/');
     }
 
     private static string NormalizeDirectory(string path)
