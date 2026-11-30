@@ -56,6 +56,8 @@ public sealed record ValidationOutcome
     public IReadOnlyCollection<string> Cycles { get; init; }
     public IReadOnlyCollection<ArchitectureViolation> CoverageFindings { get; init; }
     public string CoverageConfig { get; init; }
+    // This init accessor is part of the reviewed public receipt contract and must remain public.
+    // ReSharper disable once MemberCanBePrivate.Global
     public IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> UnmatchedIgnoredViolations { get; init; }
     public string UnmatchedIgnoredViolationsConfig { get; init; }
     public IReadOnlyCollection<PolicyConsistencyDiagnostic> PolicyConsistencyFindings { get; init; }
@@ -272,9 +274,19 @@ public sealed record ValidationOutcome
             throw new ArgumentException($"Invalid mode: {mode}. Use 'strict' or 'audit'.", nameof(mode));
         }
 
+        AnalysisSeverityConfigurationValidator.EnsureValid(
+            UnmatchedIgnoredViolationsConfig, "analysis.unmatched_ignored_violations");
+
+        // A blocked preflight is already a negative validation receipt. It has no evaluated
+        // contract evidence to project, and returning it unchanged preserves its diagnostics.
+        if (PreflightBlocked)
+        {
+            return this;
+        }
+
         // Warning and disabled policies cannot change the combined exit decision. This also keeps
         // synthetic non-error outcomes usable by command-level tests and adapters.
-        if (UnmatchedIgnoredViolationsConfig != "error")
+        if (UnmatchedIgnoredViolationsConfig is "warn" or "off")
         {
             return this;
         }

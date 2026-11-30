@@ -4,7 +4,7 @@ using NUnit.Framework;
 namespace ArchLinterNet.Cli.Tests;
 
 [TestFixture]
-internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTestBase
+internal sealed partial class CliHealthValidationGateIntegrationTests : CliIntegrationTestBase
 {
     private const string HealthExecutionContext = "health-strict-audit-integration";
 
@@ -158,10 +158,10 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
                 RunHealth(policyPath, baselinePath, changeSnapshotPath: snapshotPath);
             (int validateExit, string validateJson, string validateError) = RunValidate(policyPath, baselinePath);
 
-            using JsonDocument defaultHealth = JsonDocument.Parse(defaultHealthJson);
-            using JsonDocument health = JsonDocument.Parse(healthJson);
-            using JsonDocument changeSnapshotHealth = JsonDocument.Parse(changeSnapshotHealthJson);
-            using JsonDocument validate = JsonDocument.Parse(validateJson);
+            using var defaultHealth = JsonDocument.Parse(defaultHealthJson);
+            using var health = JsonDocument.Parse(healthJson);
+            using var changeSnapshotHealth = JsonDocument.Parse(changeSnapshotHealthJson);
+            using var validate = JsonDocument.Parse(validateJson);
             JsonElement defaultEvidence = defaultHealth.RootElement.GetProperty("report_evidence");
             JsonElement healthEvidence = health.RootElement.GetProperty("report_evidence");
             JsonElement changeSnapshotEvidence = changeSnapshotHealth.RootElement.GetProperty("report_evidence");
@@ -169,6 +169,18 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
                 .EnumerateArray()
                 .Single(result => result.GetProperty("mode").GetString() == staleIgnoreMode);
             JsonElement validationFindings = healthEvidence.GetProperty("validation_outcomes");
+            string defaultGate = defaultHealth.RootElement.GetProperty("gate").GetString()!;
+            string healthGate = health.RootElement.GetProperty("gate").GetString()!;
+            string defaultHealthState = defaultHealth.RootElement.GetProperty("health").GetString()!;
+            string healthState = health.RootElement.GetProperty("health").GetString()!;
+            string defaultDimensions = defaultHealth.RootElement.GetProperty("dimensions").GetRawText();
+            string healthDimensions = health.RootElement.GetProperty("dimensions").GetRawText();
+            string defaultValidationOutcomes = defaultEvidence.GetProperty("validation_outcomes").GetRawText();
+            string healthValidationOutcomes = validationFindings.GetRawText();
+            string changeSnapshotDimensions = changeSnapshotHealth.RootElement.GetProperty("dimensions").GetRawText();
+            string defaultChangeSnapshotDimensions = defaultHealth.RootElement.GetProperty("dimensions").GetRawText();
+            string changeSnapshotValidationOutcomes = changeSnapshotEvidence.GetProperty("validation_outcomes").GetRawText();
+            string defaultChangeSnapshotValidationOutcomes = defaultEvidence.GetProperty("validation_outcomes").GetRawText();
 
             Assert.Multiple(() =>
             {
@@ -183,18 +195,12 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
                     $"stderr: {changeSnapshotHealthError}");
                 Assert.That(File.Exists(snapshotPath), Is.True);
                 Assert.That(defaultHealthExit, Is.Not.EqualTo(2), $"stderr: {defaultHealthError}");
-                Assert.That(health.RootElement.GetProperty("gate").GetString(),
-                    Is.EqualTo(defaultHealth.RootElement.GetProperty("gate").GetString()));
-                Assert.That(health.RootElement.GetProperty("health").GetString(),
-                    Is.EqualTo(defaultHealth.RootElement.GetProperty("health").GetString()));
-                Assert.That(health.RootElement.GetProperty("dimensions").GetRawText(),
-                    Is.EqualTo(defaultHealth.RootElement.GetProperty("dimensions").GetRawText()));
-                Assert.That(validationFindings.GetRawText(),
-                    Is.EqualTo(defaultEvidence.GetProperty("validation_outcomes").GetRawText()));
-                Assert.That(changeSnapshotHealth.RootElement.GetProperty("dimensions").GetRawText(),
-                    Is.EqualTo(defaultHealth.RootElement.GetProperty("dimensions").GetRawText()));
-                Assert.That(changeSnapshotEvidence.GetProperty("validation_outcomes").GetRawText(),
-                    Is.EqualTo(defaultEvidence.GetProperty("validation_outcomes").GetRawText()));
+                Assert.That(healthGate, Is.EqualTo(defaultGate));
+                Assert.That(healthState, Is.EqualTo(defaultHealthState));
+                Assert.That(healthDimensions, Is.EqualTo(defaultDimensions));
+                Assert.That(healthValidationOutcomes, Is.EqualTo(defaultValidationOutcomes));
+                Assert.That(changeSnapshotDimensions, Is.EqualTo(defaultChangeSnapshotDimensions));
+                Assert.That(changeSnapshotValidationOutcomes, Is.EqualTo(defaultChangeSnapshotValidationOutcomes));
             });
         }
         finally
@@ -295,7 +301,8 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
         string baselinePath,
         string? profilePath = null,
         string? validationGate = "strict,audit",
-        string? changeSnapshotPath = null)
+        string? changeSnapshotPath = null,
+        bool usePreparedReceipts = false)
     {
         List<string> arguments =
         [
@@ -318,6 +325,11 @@ internal sealed class CliHealthValidationGateIntegrationTests : CliIntegrationTe
         {
             arguments.Add("--change-snapshot");
             arguments.Add(changeSnapshotPath);
+        }
+
+        if (usePreparedReceipts)
+        {
+            arguments.Add("--use-prepared-receipts");
         }
 
         return RunCli(arguments.ToArray());

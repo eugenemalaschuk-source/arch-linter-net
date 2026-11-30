@@ -20,7 +20,6 @@ public sealed class ArchitectureValidationApplicationService(
     // OperationCanceledException type that existing API consumers observe.
     private const string CancellationCountersDataKey = "ArchLinterNet.AnalysisProfile.Counters";
     private const string CancellationInputPathsDataKey = "ArchLinterNet.AnalysisProfile.InputPaths";
-    private const string ErrorSeverity = "error";
     private const string ModeStrict = "strict";
     private const string ModeAudit = "audit";
 
@@ -482,18 +481,19 @@ public sealed class ArchitectureValidationApplicationService(
         string unmatchedConfig = document.Analysis.UnmatchedIgnoredViolations;
         if (request.EnforceUnmatchedIgnoredViolationsPolicy)
         {
-            EnsureValidSeverityConfig(unmatchedConfig, "analysis.unmatched_ignored_violations");
+            AnalysisSeverityConfigurationValidator.EnsureValid(
+                unmatchedConfig, "analysis.unmatched_ignored_violations");
         }
 
         string policyConsistencyConfig = document.Analysis.PolicyConsistency;
-        EnsureValidSeverityConfig(policyConsistencyConfig, "analysis.policy_consistency");
+        AnalysisSeverityConfigurationValidator.EnsureValid(policyConsistencyConfig, "analysis.policy_consistency");
 
         // Coverage contracts themselves are rejected earlier, in IArchitectureRunnerSetupService.LoadDocument
         // (the engine isn't implemented yet; see #97-#103). Validating the severity value here keeps
         // analysis.coverage held to the same "fail fast on malformed config" standard as the other
         // severity settings even though no coverage check currently reads it.
         string coverageConfig = document.Analysis.Coverage;
-        EnsureValidSeverityConfig(coverageConfig, "analysis.coverage");
+        AnalysisSeverityConfigurationValidator.EnsureValid(coverageConfig, "analysis.coverage");
 
         HashSet<string>? selectedIds = ResolveSelectedContractIds(document, request, modeHint);
 
@@ -542,14 +542,6 @@ public sealed class ArchitectureValidationApplicationService(
         // has succeeded, setup needs evidence only for the metrics this measurement will report.
         document.Metrics = ArchitectureMetricEvaluator.SelectDefinitions(
             document.Metrics, request.SelectedMetricIds).ToList();
-    }
-
-    private static void EnsureValidSeverityConfig(string value, string settingName)
-    {
-        if (value is not (ErrorSeverity or "warn" or "off"))
-        {
-            throw new InvalidOperationException($"Invalid {settingName}: {value}. Use 'error', 'warn', or 'off'.");
-        }
     }
 
     // A snapshot built for a specific mode (modeHint set, the single-mode Validate path) validates

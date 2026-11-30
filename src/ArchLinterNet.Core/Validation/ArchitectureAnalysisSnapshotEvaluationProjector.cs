@@ -112,8 +112,11 @@ internal static class ArchitectureAnalysisSnapshotEvaluationProjector
                 ? unmatchedWhenEnforced
                 : Array.Empty<ArchitectureUnmatchedIgnoredViolation>();
 
-        bool hasBlockingUnmatched = input.EnforceUnmatchedIgnoredViolationsPolicy
-            && input.UnmatchedConfig == "error" && unmatchedWhenEnforced.Count > 0;
+        bool hasBlockingUnmatched = input is
+        {
+            EnforceUnmatchedIgnoredViolationsPolicy: true,
+            UnmatchedConfig: "error",
+        } && unmatchedWhenEnforced.Count > 0;
 
         bool hasBlockingPolicyConsistency =
             input.PolicyConsistencyConfig == "error" && policyConsistencyFindings.Count > 0;
