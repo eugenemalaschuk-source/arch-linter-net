@@ -78,16 +78,111 @@ public sealed partial class DirectoryPruningTests
         FaultInjectingFileSystem fileSystem = new(inner, "/repo/src/Gone");
         string projectDirectory = "/repo/src";
 
-        List<string> files = ExcludedSubtreeEnumeration
+        var files = ExcludedSubtreeEnumeration
             .EnumerateFiles(projectDirectory, "*.cs", _ => false, fileSystem)
             .ToList();
         Assert.That(files, Is.EqualTo(["/repo/src/Kept/Visible.cs"]));
 
         FaultInjectingFileSystem accessDenied = new(inner, "/repo/src/Kept", new UnauthorizedAccessException("denied"));
         Assert.Throws<UnauthorizedAccessException>(() =>
-            ExcludedSubtreeEnumeration
+        {
+            _ = ExcludedSubtreeEnumeration
                 .EnumerateFiles(projectDirectory, "*.cs", _ => false, accessDenied)
-                .ToList());
+                .ToList();
+        });
+    }
+
+    [Test]
+    public void MissingRootDirectory_ThrowsLikeTheOriginalRecursiveEnumerator()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "arch-linter-pruning-missing-root-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // The platform enumerator opens the root when it is first enumerated; the pruned
+            // walker does the same inside its lazy walk. Deleting the root between construction
+            // and enumeration must therefore throw for both, never yield an empty/partial result.
+            Directory.Delete(root);
+
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<DirectoryNotFoundException>(() =>
+                {
+                    _ = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories).ToList();
+                });
+                Assert.Throws<DirectoryNotFoundException>(() =>
+                {
+                    _ = ExcludedSubtreeEnumeration.EnumerateFiles(root, "*.cs", _ => false).ToList();
+                });
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public void MissingRootDirectory_ThroughFileSystemSeam_ThrowsLikeThePlatformEnumerator()
+    {
+        FakeArchitectureFileSystem inner = new();
+        inner.AddDirectory("/repo/src");
+        FaultInjectingFileSystem fileSystem = new(inner, "/repo/src");
+
+        Assert.Throws<DirectoryNotFoundException>(() =>
+        {
+            _ = ExcludedSubtreeEnumeration
+                .EnumerateFiles("/repo/src", "*.cs", _ => false, fileSystem)
+                .ToList();
+        });
+    }
+
+    [Test]
+    public void Manifest_RootDisappearsAfterProjectRead_ThrowsInsteadOfReturningPartialManifest()
+    {
+        using PruningFixture fixture = new();
+        string projectPath = fixture.ProjectPath;
+        string repositoryRoot = fixture.Root;
+        string projectDirectory = fixture.ProjectDirectory;
+        bool deleted = false;
+
+        // The csproj has already been read when onDirectoryVisited fires for the project root.
+        // Removing the directory at that point reproduces the race where the original recursive
+        // enumerator threw DirectoryNotFoundException; the collector must fail closed rather than
+        // silently produce a manifest missing its source inputs.
+        Assert.Throws<DirectoryNotFoundException>(() =>
+            EvaluatedBuildInputManifestCollector.Collect(
+                projectPath, repositoryRoot, null, null, null, null,
+                visited =>
+                {
+                    if (deleted || !string.Equals(visited, projectDirectory, StringComparison.Ordinal)) return;
+                    deleted = true;
+                    Directory.Delete(projectDirectory, recursive: true);
+                },
+                null, CancellationToken.None));
+        Assert.That(deleted, Is.True);
+    }
+
+    [Test]
+    public void Hasher_RootDisappearsAfterProjectRead_ThrowsInsteadOfReturningPartialFingerprint()
+    {
+        using PruningFixture fixture = new();
+        string projectPath = fixture.ProjectPath;
+        string repositoryRoot = fixture.Root;
+        string projectDirectory = fixture.ProjectDirectory;
+        bool deleted = false;
+
+        Assert.Throws<DirectoryNotFoundException>(() =>
+            BuildStateCanonicalHasher.ComputeBuildInputFingerprint(
+                projectPath, repositoryRoot,
+                visited =>
+                {
+                    if (deleted || !string.Equals(visited, projectDirectory, StringComparison.Ordinal)) return;
+                    deleted = true;
+                    Directory.Delete(projectDirectory, recursive: true);
+                },
+                null, CancellationToken.None));
+        Assert.That(deleted, Is.True);
     }
 
     [Test]

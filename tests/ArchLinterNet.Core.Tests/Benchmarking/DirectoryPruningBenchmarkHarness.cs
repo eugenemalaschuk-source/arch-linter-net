@@ -35,43 +35,17 @@ public sealed class DirectoryPruningBenchmarkHarness
             "note: constructed_file_count is a fixture property, not a measured visit count; " +
             "instrumented_visits use the internal observation seam when the revision has it.");
 
-        foreach (var count in new[] { 8, 800, 8000 })
+        foreach (int count in new[] { 8, 800, 8000 })
         {
             using Fixture fixture = new($"excluded-{count}");
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 fixture.Write($"obj/Debug/Deep/Group{index / 100}/File{index:0000}.cs",
                     $"namespace Excluded; public class E{index} {{}}");
             }
 
-            var hashMs = new List<double>();
-            var manifestMs = new List<double>();
-            var allocated = new List<long>();
-            FingerprintObservations fingerprint = default;
-            ManifestObservations manifest = default;
-
-            for (var sample = 0; sample < SampleCount; sample++)
-            {
-                var beforeAllocated = GC.GetTotalAllocatedBytes(precise: true);
-                var stopwatch = Stopwatch.StartNew();
-                for (var iteration = 0; iteration < BatchSize; iteration++)
-                {
-                    fingerprint = MeasureFingerprint(fixture.ProjectPath, fixture.Root);
-                }
-                stopwatch.Stop();
-                hashMs.Add(stopwatch.Elapsed.TotalMilliseconds);
-
-                stopwatch.Restart();
-                for (var iteration = 0; iteration < BatchSize; iteration++)
-                {
-                    manifest = MeasureManifest(fixture.ProjectPath, fixture.Root);
-                }
-                stopwatch.Stop();
-                manifestMs.Add(stopwatch.Elapsed.TotalMilliseconds);
-                allocated.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - beforeAllocated));
-            }
-
-            WriteBuildStateLine($"excluded-{count}", count, hashMs, manifestMs, allocated, fingerprint, manifest);
+            BuildStateSample sample = MeasureBuildState(fixture.ProjectPath, fixture.Root);
+            WriteBuildStateLine($"excluded-{count}", count, sample);
         }
     }
 
@@ -83,63 +57,95 @@ public sealed class DirectoryPruningBenchmarkHarness
         TestContext.Out.WriteLine(
             "First Ice shaped shared root: ten Unity-like .csproj files and 200 source files in " +
             "one root directory (ten projects share the same root), plus 2,000 files under a " +
-            "single top-level obj subtree.");
+            "single top-level obj subtree. Every project is measured separately in sequence; " +
+            "digests differ only because each project file is itself an input.");
 
-        var root = Path.Combine(Path.GetTempPath(), "arch-linter-pruning-shared-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "arch-linter-pruning-shared-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            for (var project = 1; project <= 10; project++)
+            for (int project = 1; project <= 10; project++)
             {
                 File.WriteAllText(Path.Combine(root, $"Project{project}.csproj"),
                     $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><AssemblyName>Project{project}" +
                     "</AssemblyName><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
             }
-            for (var file = 1; file <= 200; file++)
+            for (int file = 1; file <= 200; file++)
             {
                 File.WriteAllText(Path.Combine(root, $"Type{file:000}.cs"),
                     $"namespace Shared; public class T{file} {{}}");
             }
-            for (var file = 1; file <= 2000; file++)
+            for (int file = 1; file <= 2000; file++)
             {
-                var excluded = Path.Combine(root, "obj", "Debug", "Deep", $"G{file / 100}", $"E{file:0000}.cs");
+                string excluded = Path.Combine(root, "obj", "Debug", "Deep", $"G{file / 100}", $"E{file:0000}.cs");
                 Directory.CreateDirectory(Path.GetDirectoryName(excluded)!);
                 File.WriteAllText(excluded, $"namespace Excluded; public class E{file} {{}}");
             }
 
-            var projectPath = Path.Combine(root, "Project1.csproj");
-            var hashMs = new List<double>();
-            var manifestMs = new List<double>();
-            var allocated = new List<long>();
-            FingerprintObservations fingerprint = default;
-            ManifestObservations manifest = default;
-
-            for (var sample = 0; sample < SampleCount; sample++)
+            List<FingerprintObservations> fingerprints = [];
+            List<ManifestObservations> manifests = [];
+            for (int project = 1; project <= 10; project++)
             {
-                var beforeAllocated = GC.GetTotalAllocatedBytes(precise: true);
-                var stopwatch = Stopwatch.StartNew();
-                for (var iteration = 0; iteration < BatchSize; iteration++)
-                {
-                    fingerprint = MeasureFingerprint(projectPath, root);
-                }
-                stopwatch.Stop();
-                hashMs.Add(stopwatch.Elapsed.TotalMilliseconds);
-
-                stopwatch.Restart();
-                for (var iteration = 0; iteration < BatchSize; iteration++)
-                {
-                    manifest = MeasureManifest(projectPath, root);
-                }
-                stopwatch.Stop();
-                manifestMs.Add(stopwatch.Elapsed.TotalMilliseconds);
-                allocated.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - beforeAllocated));
+                string projectPath = Path.Combine(root, $"Project{project}.csproj");
+                BuildStateSample sample = MeasureBuildState(projectPath, root);
+                fingerprints.Add(sample.Fingerprint);
+                manifests.Add(sample.Manifest);
+                WriteBuildStateLine($"shared-root-p{project}", 2000, sample, project);
             }
 
-            WriteBuildStateLine("shared-root-10-projects", 2000, hashMs, manifestMs, allocated, fingerprint, manifest);
+            // Canonical outputs are compared per project, never merged: each project's inputs
+            // include its own csproj, so the digests are expected to differ while eligibility,
+            // reason counts, input counts and visit counts must stay identical.
+            Assert.Multiple(() =>
+            {
+                Assert.That(manifests.Select(observed => observed.Eligibility).Distinct().Count(), Is.EqualTo(1));
+                Assert.That(manifests.Select(observed => observed.Reasons.Count).Distinct().Count(), Is.EqualTo(1));
+                Assert.That(manifests.Select(observed => observed.Inputs.Count).Distinct().Count(), Is.EqualTo(1));
+                Assert.That(fingerprints.Select(observed => observed.Directories).Distinct().Count(), Is.EqualTo(1));
+            });
+            TestContext.Out.WriteLine(
+                $"shape=shared-root-summary; projects=10; " +
+                $"distinct_fingerprints={fingerprints.Select(observed => observed.Digest).Distinct().Count()}; " +
+                $"distinct_manifest_digests={manifests.Select(observed => observed.Digest).Distinct().Count()}; " +
+                $"distinct_input_counts={manifests.Select(observed => observed.Inputs.Count).Distinct().Count()}; " +
+                $"eligibility={manifests[0].Eligibility}");
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    [CancelAfter(600_000)]
+    public void MeasureAllowedDirectoriesWithoutExcludedSubtrees()
+    {
+        WriteEnvironment();
+        TestContext.Out.WriteLine(
+            "shape: one project; N allowed directories of five .cs files each, no bin/obj or " +
+            "other excluded subtree. This isolates the fixed cost of the new walk, which issues " +
+            "a file enumeration and a directory enumeration per visited directory.");
+
+        foreach (int count in new[] { 8, 200, 800 })
+        {
+            using Fixture fixture = new($"allowed-{count}");
+            for (int directory = 0; directory < count; directory++)
+            {
+                for (int file = 0; file < 5; file++)
+                {
+                    fixture.Write($"Allowed/D{directory:000}/F{file}.cs",
+                        $"namespace Allowed; public class A{directory}_{file} {{}}");
+                }
+            }
+
+            BuildStateSample sample = MeasureBuildState(fixture.ProjectPath, fixture.Root);
+            WriteBuildStateLine($"allowed-directories-{count}", count * 5, sample);
+            // The base revision predates the observation seam and reports -1 (not-measured);
+            // only assert the deterministic count when this revision actually instrumented it.
+            if (sample.Fingerprint.Files >= 0)
+            {
+                Assert.That(sample.Fingerprint.Files, Is.GreaterThanOrEqualTo(count * 5));
+            }
         }
     }
 
@@ -153,33 +159,33 @@ public sealed class DirectoryPruningBenchmarkHarness
             "any-segment rule, included by build-state's top-level-only rule); enumeration " +
             "requests are exact deterministic counters.");
 
-        foreach (var count in new[] { 8, 800, 8000 })
+        foreach (int count in new[] { 8, 800, 8000 })
         {
             using Fixture fixture = new($"discovery-{count}");
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 fixture.Write($"src/Feature/bin/File{index:0000}.cs",
                     $"namespace Excluded; public class E{index} {{}}");
             }
 
-            var fileSystem = new RecordingFileSystem(ArchitectureFileSystem.Real);
-            var parseMs = new List<double>();
-            var inventoryMs = new List<double>();
+            RecordingFileSystem fileSystem = new(ArchitectureFileSystem.Real);
+            List<double> parseMs = [];
+            List<double> inventoryMs = [];
 
-            for (var sample = 0; sample < SampleCount; sample++)
+            for (int sample = 0; sample < SampleCount; sample++)
             {
                 fileSystem.Requests.Clear();
-                var stopwatch = Stopwatch.StartNew();
+                Stopwatch stopwatch = Stopwatch.StartNew();
                 _ = ArchitectureProjectFileParser.Parse(
                     fixture.ProjectPath, fileSystem, benchmarkWorkObserver: null);
                 stopwatch.Stop();
-                var parseElapsed = stopwatch.Elapsed.TotalMilliseconds;
+                double parseElapsed = stopwatch.Elapsed.TotalMilliseconds;
                 parseMs.Add(parseElapsed);
-                var parseRequests = fileSystem.Requests.Count;
+                int parseRequests = fileSystem.Requests.Count;
 
                 fileSystem.Requests.Clear();
                 stopwatch.Restart();
-                using var inventory = new ArchitectureProjectSourceInventory(fileSystem, null, null);
+                using ArchitectureProjectSourceInventory inventory = new(fileSystem, null, null);
                 _ = inventory.BeginProject(fixture.ProjectDirectory);
                 stopwatch.Stop();
                 inventoryMs.Add(stopwatch.Elapsed.TotalMilliseconds);
@@ -197,28 +203,58 @@ public sealed class DirectoryPruningBenchmarkHarness
         }
     }
 
+    private static BuildStateSample MeasureBuildState(string projectPath, string root)
+    {
+        List<double> hashMs = [];
+        List<double> manifestMs = [];
+        List<long> allocated = [];
+        FingerprintObservations fingerprint = default;
+        ManifestObservations manifest = default;
+
+        for (int sample = 0; sample < SampleCount; sample++)
+        {
+            long beforeAllocated = GC.GetTotalAllocatedBytes(precise: true);
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            for (int iteration = 0; iteration < BatchSize; iteration++)
+            {
+                fingerprint = MeasureFingerprint(projectPath, root);
+            }
+            stopwatch.Stop();
+            hashMs.Add(stopwatch.Elapsed.TotalMilliseconds);
+
+            stopwatch.Restart();
+            for (int iteration = 0; iteration < BatchSize; iteration++)
+            {
+                manifest = MeasureManifest(projectPath, root);
+            }
+            stopwatch.Stop();
+            manifestMs.Add(stopwatch.Elapsed.TotalMilliseconds);
+            allocated.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: true) - beforeAllocated));
+        }
+
+        return new BuildStateSample(hashMs, manifestMs, allocated, fingerprint, manifest);
+    }
+
     private static void WriteBuildStateLine(
         string shape,
         int constructedFiles,
-        List<double> hashMs,
-        List<double> manifestMs,
-        List<long> allocated,
-        FingerprintObservations fingerprint,
-        ManifestObservations manifest)
+        BuildStateSample sample,
+        int project = 0)
     {
+        string projectField = project > 0 ? $"project={project}; " : string.Empty;
         TestContext.Out.WriteLine(
-            $"shape=build-state; name={shape}; constructed_excluded_files={constructedFiles}; " +
-            $"batch={BatchSize}; hash_ms_per_batch_median={Median(hashMs):F3}; " +
-            $"manifest_ms_per_batch_median={Median(manifestMs):F3}; " +
-            $"allocated_bytes_per_batch_median={Median(allocated)}; " +
-            $"instrumented_dir_visits={FormatCount(fingerprint.Directories)}; " +
-            $"instrumented_file_visits={FormatCount(fingerprint.Files)}; " +
-            $"manifest_dir_visits={FormatCount(manifest.Directories)}; " +
-            $"manifest_file_visits={FormatCount(manifest.Files)}; " +
-            $"fingerprint={fingerprint.Digest}; manifest_digest={manifest.Digest}; " +
-            $"eligibility={manifest.Eligibility}; " +
-            $"ineligibility_reasons=[{string.Join('|', manifest.Reasons)}]; " +
-            $"inputs=[{string.Join(';', manifest.Inputs)}]");
+            $"shape=build-state; name={shape}; {projectField}constructed_files={constructedFiles}; " +
+            $"batch={BatchSize}; hash_ms_per_batch_median={Median(sample.HashMs):F3}; " +
+            $"manifest_ms_per_batch_median={Median(sample.ManifestMs):F3}; " +
+            $"allocated_bytes_per_batch_median={Median(sample.Allocated)}; " +
+            $"instrumented_dir_visits={FormatCount(sample.Fingerprint.Directories)}; " +
+            $"instrumented_file_visits={FormatCount(sample.Fingerprint.Files)}; " +
+            $"manifest_dir_visits={FormatCount(sample.Manifest.Directories)}; " +
+            $"manifest_file_visits={FormatCount(sample.Manifest.Files)}; " +
+            $"fingerprint={sample.Fingerprint.Digest}; manifest_digest={sample.Manifest.Digest}; " +
+            $"eligibility={sample.Manifest.Eligibility}; " +
+            $"ineligibility_reasons=[{string.Join('|', sample.Manifest.Reasons)}]; " +
+            $"inputs=[{string.Join(';', sample.Manifest.Inputs)}]");
     }
 
     private static string FormatCount(long value)
@@ -228,7 +264,7 @@ public sealed class DirectoryPruningBenchmarkHarness
 
     private static FingerprintObservations MeasureFingerprint(string projectPath, string root)
     {
-        var method = typeof(BuildStateCanonicalHasher).GetMethod(
+        MethodInfo? method = typeof(BuildStateCanonicalHasher).GetMethod(
             "ComputeBuildInputFingerprint",
             BindingFlags.Static | BindingFlags.NonPublic,
             binder: null,
@@ -247,7 +283,7 @@ public sealed class DirectoryPruningBenchmarkHarness
 
         long directories = 0;
         long files = 0;
-        var result = (string)method.Invoke(
+        string result = (string)method.Invoke(
             null,
             [projectPath, root, (Action<string>)(_ => directories++), (Action<string>)(_ => files++), CancellationToken.None])!;
         return new FingerprintObservations(result, directories, files);
@@ -255,7 +291,7 @@ public sealed class DirectoryPruningBenchmarkHarness
 
     private static ManifestObservations MeasureManifest(string projectPath, string root)
     {
-        var method = typeof(EvaluatedBuildInputManifestCollector).GetMethod(
+        MethodInfo? method = typeof(EvaluatedBuildInputManifestCollector).GetMethod(
             "Collect",
             BindingFlags.Static | BindingFlags.NonPublic,
             binder: null,
@@ -267,7 +303,7 @@ public sealed class DirectoryPruningBenchmarkHarness
             modifiers: null);
         if (method is null)
         {
-            var manifest = EvaluatedBuildInputManifestCollector.Collect(
+            EvaluatedBuildInputManifestV1 manifest = EvaluatedBuildInputManifestCollector.Collect(
                 projectPath, root, cancellationToken: CancellationToken.None);
             return new ManifestObservations(
                 manifest.Digest, manifest.Eligibility, manifest.IneligibilityReasons, manifest.Inputs, -1, -1);
@@ -275,7 +311,7 @@ public sealed class DirectoryPruningBenchmarkHarness
 
         long directories = 0;
         long files = 0;
-        var result = (EvaluatedBuildInputManifestV1)method.Invoke(
+        EvaluatedBuildInputManifestV1 result = (EvaluatedBuildInputManifestV1)method.Invoke(
             null,
             [
                 projectPath, root, null, null, null, null,
@@ -287,7 +323,7 @@ public sealed class DirectoryPruningBenchmarkHarness
 
     private static void WriteEnvironment()
     {
-        var root = new ArchitectureRepositoryRootResolver().Resolve();
+        string root = new ArchitectureRepositoryRootResolver().Resolve();
         TestContext.Out.WriteLine($"revision={ReadRevision(root)}");
         TestContext.Out.WriteLine($"runtime={RuntimeInformation.FrameworkDescription}");
         TestContext.Out.WriteLine($"os={RuntimeInformation.OSDescription}");
@@ -299,7 +335,7 @@ public sealed class DirectoryPruningBenchmarkHarness
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
+            using Process process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
             {
                 WorkingDirectory = root,
                 RedirectStandardOutput = true,
@@ -315,13 +351,13 @@ public sealed class DirectoryPruningBenchmarkHarness
 
     private static long Median(IEnumerable<long> values)
     {
-        var sorted = values.OrderBy(value => value).ToArray();
+        long[] sorted = values.OrderBy(value => value).ToArray();
         return sorted[sorted.Length / 2];
     }
 
     private static double Median(IEnumerable<double> values)
     {
-        var sorted = values.OrderBy(value => value).ToArray();
+        double[] sorted = values.OrderBy(value => value).ToArray();
         return sorted[sorted.Length / 2];
     }
 
@@ -334,6 +370,13 @@ public sealed class DirectoryPruningBenchmarkHarness
         IReadOnlyList<string> Inputs,
         long Directories,
         long Files);
+
+    private readonly record struct BuildStateSample(
+        List<double> HashMs,
+        List<double> ManifestMs,
+        List<long> Allocated,
+        FingerprintObservations Fingerprint,
+        ManifestObservations Manifest);
 
     private sealed class Fixture : IDisposable
     {
@@ -354,11 +397,12 @@ public sealed class DirectoryPruningBenchmarkHarness
         public string ProjectDirectory { get; }
         public string ProjectPath { get; }
 
-        public void Write(string relativePath, string content)
+        public string Write(string relativePath, string content)
         {
-            var full = Path.Combine(ProjectDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            string full = Path.Combine(ProjectDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllText(full, content);
+            return full;
         }
 
         public void Dispose()

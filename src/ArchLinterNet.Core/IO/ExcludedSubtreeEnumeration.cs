@@ -15,9 +15,10 @@ namespace ArchLinterNet.Core.IO;
 //
 // Contract exception (accepted for #1133): a directory rejected by the caller's rule is never
 // opened, so an access failure inside an excluded subtree no longer surfaces. Directories that
-// are still in scope keep the original error behavior: a vanished child directory is skipped as
-// the platform enumerator does, while other access errors (for example UnauthorizedAccessException)
-// propagate.
+// are still in scope keep the original error behavior: the root is opened exactly as the platform
+// recursive enumerator opens it (a missing root throws DirectoryNotFoundException), a vanished
+// child directory discovered during the walk is skipped as the platform enumerator does, and
+// other access errors (for example UnauthorizedAccessException) propagate.
 internal static class ExcludedSubtreeEnumeration
 {
     // EnumerationOptions equivalent of Directory.EnumerateFiles(..., SearchOption.AllDirectories):
@@ -95,19 +96,28 @@ internal static class ExcludedSubtreeEnumeration
     {
         Queue<string> pending = new();
         pending.Enqueue(root);
+        bool isRoot = true;
 
         while (pending.Count > 0)
         {
             string directory = pending.Dequeue();
             onDirectoryVisited?.Invoke(directory);
 
-            foreach (string file in IgnoreDirectoryGone(enumerateFiles, directory))
+            // The root is opened exactly as Directory.EnumerateFiles(root, ..., AllDirectories)
+            // opens it: a root that disappeared before opening throws DirectoryNotFoundException
+            // and is never converted into an empty or partial result. Only child directories that
+            // were discovered by this walk get the platform's tolerance for a directory that
+            // disappears between discovery and opening.
+            bool tolerateMissingChild = !isRoot;
+            isRoot = false;
+
+            foreach (string file in Enumerate(enumerateFiles, directory, tolerateMissingChild))
             {
                 onFileVisited?.Invoke(file);
                 yield return file;
             }
 
-            foreach (string child in IgnoreDirectoryGone(enumerateDirectories, directory))
+            foreach (string child in Enumerate(enumerateDirectories, directory, tolerateMissingChild))
             {
                 // The caller's rule is evaluated exactly once, at the directory entry boundary.
                 // A rejected directory is neither enumerated nor queued, so a deep excluded
@@ -120,10 +130,20 @@ internal static class ExcludedSubtreeEnumeration
         }
     }
 
+    private static IEnumerable<string> Enumerate(
+        Func<string, IEnumerable<string>> enumerate,
+        string directory,
+        bool tolerateMissingChild)
+    {
+        return tolerateMissingChild
+            ? IgnoreDirectoryGone(enumerate, directory)
+            : enumerate(directory);
+    }
+
     // The platform recursive enumerator ignores a child directory that disappears between being
     // discovered and being opened. Opening each directory as its own root would otherwise throw
-    // DirectoryNotFoundException. Only that condition is suppressed; other access errors keep
-    // their original behavior.
+    // DirectoryNotFoundException. Only that condition is suppressed for child directories; the
+    // root keeps its original throw, and other access errors keep their original behavior.
     private static IEnumerable<string> IgnoreDirectoryGone(
         Func<string, IEnumerable<string>> enumerate,
         string directory)
