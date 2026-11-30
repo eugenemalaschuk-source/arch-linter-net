@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using ArchLinterNet.Core.Contracts;
-using ArchLinterNet.Core.Contracts.Families;
 using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Execution;
-using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
 using ArchLinterNet.Core.Resolution;
 using ArchLinterNet.Core.Scanning;
@@ -17,6 +15,8 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
 {
     private const string RuntimeProjectPath = "Assets/Unity/FirstIce.Game.csproj";
     private const string EditorProjectPath = "Assets/Unity/FirstIce.Game.Editor.csproj";
+    private const string SplitRuntimeProjectPath = "Assets/Split/Runtime/FirstIce.Split.Runtime.csproj";
+    private const string SplitEditorProjectPath = "Assets/Split/Editor/FirstIce.Split.Editor.csproj";
     private const string PartialOkProjectPath = "Assets/PartialUnity/FirstIce.Partial.Ok.csproj";
     private const string PartialFailProjectPath = "Assets/PartialUnity/FirstIce.Partial.Fail.csproj";
     private static readonly string[] _targetFrameworks = ["net10.0"];
@@ -55,7 +55,6 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
               </PropertyGroup>
               <ItemGroup>
                 <Compile Include="Runtime.cs" />
-                <Compile Include="SharedInRuntime.cs" />
                 <Compile Include="../Shared/SharedFont.cs" Link="SharedFont.cs" />
               </ItemGroup>
             </Project>
@@ -70,8 +69,6 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
               </PropertyGroup>
               <ItemGroup>
                 <Compile Include="EditorFontBuilder.cs" />
-                <Compile Include="SharedInRuntime.cs" Link="SharedInRuntime.cs" />
-                <Compile Include="LinkedFromRuntime.cs" Link="LinkedFromRuntime.cs" />
                 <Compile Include="../Shared/SharedFont.cs" Link="SharedFont.cs" />
               </ItemGroup>
             </Project>
@@ -104,24 +101,6 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             }
             """);
 
-        File.WriteAllText(Path.Combine(unityDirectory, "SharedInRuntime.cs"), """
-            namespace FirstIce.SharedInRuntime;
-
-            public static class SharedInRuntime
-            {
-                public static void Build() => System.Console.WriteLine("physical runtime dir, linked by both");
-            }
-            """);
-
-        File.WriteAllText(Path.Combine(unityDirectory, "LinkedFromRuntime.cs"), """
-            namespace FirstIce.LinkedFromRuntime;
-
-            public static class LinkedFromRuntime
-            {
-                public static void Build() => System.Console.WriteLine("physical runtime dir, owned by editor");
-            }
-            """);
-
         File.WriteAllText(Path.Combine(_fixtureRoot, "Assets", "Shared", "SharedFont.cs"), """
             namespace FirstIce.Game.Linked;
 
@@ -131,10 +110,13 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             }
             """);
 
+        CreateSplitDirectoryFixture();
         CreatePartiallyUnevaluatedFixture();
 
         RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, RuntimeProjectPath));
         RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, EditorProjectPath));
+        RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, SplitRuntimeProjectPath));
+        RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, SplitEditorProjectPath));
         RunDotnet(_fixtureRoot, "build", Path.Combine(_fixtureRoot, PartialOkProjectPath));
     }
 
@@ -151,7 +133,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [TestCase(true)]
     public void Prepare_SameDirectoryWithDisjointCompileItems_OwnsEditorSourceInEitherProjectOrder(bool reverseOrder)
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game", ["Assets/Unity"], reverseOrder, out _);
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game", ["Assets/Unity"], reverseOrder);
 
         Assert.Multiple(() =>
         {
@@ -163,14 +145,14 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [Test]
     public void MethodBodyEvidence_UsesEvaluatedCompileOwnerForOverlappingNamespace()
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game", ["Assets/Unity"], false, out _);
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game", ["Assets/Unity"], false);
         var baselineCandidates = new List<ArchitectureBaselineCandidate>();
         var executionContext = new ArchitectureContractExecutionContext(
             "no-editor-api", "no-editor-api", Array.Empty<ArchitectureIgnoredViolation>(),
             enableUnmatchedIgnoreTracking: true, contractGroup: "strict_method_body",
             baselineCandidates: baselineCandidates);
 
-        List<ArchitectureViolation> violations = ArchitectureSourceScanner.FindMethodBodyViolationsWithObserver(
+        var violations = ArchitectureSourceScanner.FindMethodBodyViolationsWithObserver(
             new ArchitectureMethodBodyScanRequest
             {
                 RepositoryRoot = _fixtureRoot,
@@ -193,7 +175,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
         Assert.Multiple(() =>
         {
             Assert.That(violations[0].ForbiddenReferences.Any(reference => reference.Contains("Console.WriteLine")), Is.True);
-            Assert.That(evidenceAssemblies, Is.EqualTo(new[] { "FirstIce.Game.Editor" }),
+            Assert.That(evidenceAssemblies, Is.EqualTo(["FirstIce.Game.Editor"]),
                 "Method-body evidence must carry the evaluated compile owner, not the first same-directory project.");
         });
     }
@@ -201,7 +183,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [Test]
     public void Prepare_LinkedFileInBothProjects_ReportsAmbiguityWithoutInventingAnOwner()
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game.Linked", ["Assets"], false, out _);
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Game.Linked", ["Assets"], false);
 
         Assert.Multiple(() =>
         {
@@ -213,7 +195,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [Test]
     public void Prepare_FileAbsentFromAllCompileInventories_ReportsMissingOwnershipWithoutInventingAnOwner()
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Orphans", ["Assets/Unity"], false, out _);
+        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.Orphans", ["Assets/Unity"], false);
 
         Assert.Multiple(() =>
         {
@@ -225,7 +207,11 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [Test]
     public void Prepare_SharedFileInsideRuntimeDirectoryIncludedByBoth_ReportsAmbiguity()
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.SharedInRuntime", ["Assets/Unity"], false, out _);
+        ArchitectureDiscoveredProject runtime = new(SplitRuntimeProjectPath, "FirstIce.Split.Runtime", _targetFrameworks);
+        ArchitectureDiscoveredProject editor = new(SplitEditorProjectPath, "FirstIce.Split.Editor", _targetFrameworks);
+
+        ArchitectureMethodBodyPreparation preparation = PrepareWithProjects(
+            "FirstIce.Split.Shared", ["Assets/Split/Runtime"], [runtime, editor]);
 
         Assert.Multiple(() =>
         {
@@ -237,11 +223,15 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     [Test]
     public void Prepare_LinkedFileInsideRuntimeDirectoryOwnedOnlyByEditor_UsesEditorOwner()
     {
-        ArchitectureMethodBodyPreparation preparation = Prepare("FirstIce.LinkedFromRuntime", ["Assets/Unity"], true, out _);
+        ArchitectureDiscoveredProject runtime = new(SplitRuntimeProjectPath, "FirstIce.Split.Runtime", _targetFrameworks);
+        ArchitectureDiscoveredProject editor = new(SplitEditorProjectPath, "FirstIce.Split.Editor", _targetFrameworks);
+
+        ArchitectureMethodBodyPreparation preparation = PrepareWithProjects(
+            "FirstIce.Split.LinkedFromRuntime", ["Assets/Split/Runtime"], [editor, runtime]);
 
         Assert.Multiple(() =>
         {
-            Assert.That(preparation.SourceAssemblyHint, Is.EqualTo("FirstIce.Game.Editor"));
+            Assert.That(preparation.SourceAssemblyHint, Is.EqualTo("FirstIce.Split.Editor"));
             Assert.That(preparation.FallbackReason, Is.Null);
         });
     }
@@ -253,7 +243,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
         ArchitectureDiscoveredProject fail = new(PartialFailProjectPath, "FirstIce.Partial.Fail", _targetFrameworks);
 
         ArchitectureMethodBodyPreparation preparation = PrepareWithProjects(
-            "FirstIce.Partial", ["Assets/PartialUnity"], [ok, fail], out _);
+            "FirstIce.Partial", ["Assets/PartialUnity"], [ok, fail]);
 
         Assert.Multiple(() =>
         {
@@ -265,20 +255,18 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
     private ArchitectureMethodBodyPreparation Prepare(
         string layerNamespace,
         string[] sourceRoots,
-        bool reverseOrder,
-        out BenchmarkWorkObserver observer)
+        bool reverseOrder)
     {
         ArchitectureDiscoveredProject runtime = new(RuntimeProjectPath, "FirstIce.Game", _targetFrameworks);
         ArchitectureDiscoveredProject editor = new(EditorProjectPath, "FirstIce.Game.Editor", _targetFrameworks);
         ArchitectureDiscoveredProject[] projects = reverseOrder ? [editor, runtime] : [runtime, editor];
-        return PrepareWithProjects(layerNamespace, sourceRoots, projects, out observer);
+        return PrepareWithProjects(layerNamespace, sourceRoots, projects);
     }
 
     private ArchitectureMethodBodyPreparation PrepareWithProjects(
         string layerNamespace,
         string[] sourceRoots,
-        ArchitectureDiscoveredProject[] projects,
-        out BenchmarkWorkObserver observer)
+        ArchitectureDiscoveredProject[] projects)
     {
         var projectDiscovery = new ProjectDiscoveryResult(
             Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
@@ -287,7 +275,7 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             DiscoveredProjects = projects,
         };
 
-        observer = new BenchmarkWorkObserver();
+        BenchmarkWorkObserver observer = new();
         using ArchitectureMethodBodyPreparationCache cache = new();
         return cache.Prepare(
             _fixtureRoot,
@@ -298,6 +286,85 @@ public sealed class ArchitectureMethodBodySharedDirectoryOwnerTests
             buildConfiguration: "Debug",
             cancellationToken: CancellationToken.None,
             benchmarkWorkObserver: observer);
+    }
+
+    private void CreateSplitDirectoryFixture()
+    {
+        string splitRoot = Path.Combine(_fixtureRoot, "Assets", "Split");
+        string runtime = Path.Combine(splitRoot, "Runtime");
+        string editor = Path.Combine(splitRoot, "Editor");
+        Directory.CreateDirectory(runtime);
+        Directory.CreateDirectory(editor);
+
+        File.WriteAllText(Path.Combine(splitRoot, "Directory.Build.props"), """
+            <Project>
+              <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FirstIce.Split.Runtime'">
+                <BaseIntermediateOutputPath>obj-runtime/</BaseIntermediateOutputPath>
+                <MSBuildProjectExtensionsPath>obj-runtime/</MSBuildProjectExtensionsPath>
+                <BaseOutputPath>bin-runtime/</BaseOutputPath>
+              </PropertyGroup>
+              <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FirstIce.Split.Editor'">
+                <BaseIntermediateOutputPath>obj-editor/</BaseIntermediateOutputPath>
+                <MSBuildProjectExtensionsPath>obj-editor/</MSBuildProjectExtensionsPath>
+                <BaseOutputPath>bin-editor/</BaseOutputPath>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        File.WriteAllText(Path.Combine(runtime, "FirstIce.Split.Runtime.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <AssemblyName>FirstIce.Split.Runtime</AssemblyName>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Shared.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        File.WriteAllText(Path.Combine(editor, "FirstIce.Split.Editor.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <AssemblyName>FirstIce.Split.Editor</AssemblyName>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="EditorOwned.cs" />
+                <Compile Include="../Runtime/Shared.cs" Link="Shared.cs" />
+                <Compile Include="../Runtime/LinkedFromRuntime.cs" Link="LinkedFromRuntime.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        File.WriteAllText(Path.Combine(runtime, "Shared.cs"), """
+            namespace FirstIce.Split.Shared;
+
+            public static class Shared
+            {
+                public static void Build() => System.Console.WriteLine("physical runtime dir, compiled by both projects");
+            }
+            """);
+
+        File.WriteAllText(Path.Combine(runtime, "LinkedFromRuntime.cs"), """
+            namespace FirstIce.Split.LinkedFromRuntime;
+
+            public static class LinkedFromRuntime
+            {
+                public static void Build() => System.Console.WriteLine("physical runtime dir, linked only by editor");
+            }
+            """);
+
+        File.WriteAllText(Path.Combine(editor, "EditorOwned.cs"), """
+            namespace FirstIce.Split.EditorOnly;
+
+            public static class EditorOwned
+            {
+                public static void Build() { }
+            }
+            """);
     }
 
     private void CreatePartiallyUnevaluatedFixture()

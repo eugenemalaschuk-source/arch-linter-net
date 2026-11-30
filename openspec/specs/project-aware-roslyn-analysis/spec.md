@@ -41,7 +41,7 @@ The system SHALL, for a discovered project (from `analysis.solution`/`analysis.p
 - **THEN** the resolver is never invoked and no MSBuild evaluation occurs
 
 ### Requirement: Map matched source files to an owning discovered project
-The system SHALL determine a method-body contract's owning discovered project from evaluated project `Compile` inventories whenever any inventory is available: exactly one distinct verified owner yields that owner; several verified owners, no verified owner, or a verified owner combined with an unevaluated potential owner yields no owner. Project-directory containment SHALL be used only when no evaluated compile inventory can be consulted for any candidate project, and physical location SHALL NOT be treated as proof of exclusive compile ownership.
+The system SHALL determine a method-body contract's owning discovered project from evaluated project `Compile` inventories whenever any inventory is available: exactly one distinct verified owner yields that owner; several verified owners, no verified owner, or a verified owner combined with an unevaluated potential owner yields no owner. Project-directory containment SHALL be used only when no evaluated compile inventory can be consulted for any candidate project, and physical location SHALL NOT be treated as proof of exclusive compile ownership. A directory fallback SHALL be valid only when every matched source file has exactly one nearest project and that project is the same for all matched files.
 
 #### Scenario: Single owning project
 - **WHEN** all of a contract's matched source files are in the evaluated `Compile` inventory of exactly one discovered project and every candidate project was evaluated
@@ -69,7 +69,11 @@ The system SHALL determine a method-body contract's owning discovered project fr
 
 #### Scenario: No evaluated compile inventory available
 - **WHEN** none of the candidate projects can be evaluated for their compile items
-- **THEN** the existing single nearest-ancestor directory containment rule remains in effect and preserves the directory owner's source-assembly identity
+- **THEN** the existing nearest-ancestor directory containment rule applies only if every matched source file has exactly one nearest project and all files share that owner; otherwise the contract has no owner and a diagnostic explains the missing or ambiguous directory ownership
+
+#### Scenario: Mixed owned and orphan sources without inventories
+- **WHEN** no inventory can be evaluated, one matched file lies under a discovered project directory and another lies outside every discovered project directory
+- **THEN** the contract has no owner and no source assembly is attributed to its method-body evidence
 
 #### Scenario: Matched files span multiple projects
 - **WHEN** a contract's matched source files resolve to more than one distinct owning project

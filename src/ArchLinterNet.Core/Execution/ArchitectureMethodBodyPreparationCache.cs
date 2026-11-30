@@ -1,5 +1,6 @@
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Discovery;
+using ArchLinterNet.Core.Discovery.Abstractions;
 using ArchLinterNet.Core.IO;
 using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Profiling;
@@ -45,18 +46,20 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
     private readonly IArchitectureAssemblyLoader _assemblyLoader;
 
-    private readonly ArchitectureProjectRoslynContextResolver _projectRoslynContextResolver = new();
+    private readonly IArchitectureProjectRoslynContextResolver _projectRoslynContextResolver;
 
     private bool _disposed;
 
     internal ArchitectureMethodBodyPreparationCache(
         IArchitectureFileSystem? fileSystem = null,
         IArchitectureAssemblyLoader? assemblyLoader = null,
-        ArchitectureSourceTextCache? sourceTextCache = null)
+        ArchitectureSourceTextCache? sourceTextCache = null,
+        IArchitectureProjectRoslynContextResolver? projectRoslynContextResolver = null)
     {
         _fileSystem = fileSystem ?? ArchitectureFileSystem.Real;
         _assemblyLoader = assemblyLoader ?? ArchitectureAssemblyLoader.Real;
         _sourceTextCache = sourceTextCache;
+        _projectRoslynContextResolver = projectRoslynContextResolver ?? new ArchitectureProjectRoslynContextResolver();
     }
 
     public ArchitectureMethodBodyPreparation Prepare(
@@ -257,6 +260,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
         HashSet<string> directoryOwnerPaths = new(StringComparer.OrdinalIgnoreCase);
         ArchitectureDiscoveredProject? directoryOwner = null;
+        bool directoryOwnerUnverifiable = false;
         foreach (ArchitectureMethodBodySourceFile sourceFile in matchedFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -280,17 +284,23 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
             }
 
             // Directory matches are retained only for the all-inventories-unavailable fallback.
-            // They are never proof of exclusive compile ownership.
-            foreach (ArchitectureDiscoveredProject bestMatch in bestMatches)
+            // They are never proof of exclusive compile ownership: every file must have exactly one
+            // nearest owner and all files must resolve to the same owner.
+            if (bestMatches.Count == 1)
             {
-                directoryOwnerPaths.Add(bestMatch.Path);
-                directoryOwner ??= bestMatch;
+                directoryOwnerPaths.Add(bestMatches[0].Path);
+                directoryOwner ??= bestMatches[0];
+            }
+            else
+            {
+                directoryOwnerUnverifiable = true;
             }
         }
 
         return ResolveCompileOwner(
             repositoryRoot, discoveredProjects, matchedFiles, buildConfiguration,
-            directoryOwner, directoryOwnerPaths, cancellationToken, benchmarkWorkObserver);
+            directoryOwner, directoryOwnerPaths, directoryOwnerUnverifiable,
+            cancellationToken, benchmarkWorkObserver);
     }
 
     private MethodBodyProjectOwnership ResolveCompileOwner(
@@ -300,6 +310,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         string buildConfiguration,
         ArchitectureDiscoveredProject? directoryOwner,
         HashSet<string> directoryOwnerPaths,
+        bool directoryOwnerUnverifiable,
         CancellationToken cancellationToken,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
@@ -336,11 +347,14 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
 
         if (unevaluatedProjects.Count == candidates.Count)
         {
+            bool hasSingleDirectoryOwner = directoryOwnerPaths.Count == 1
+                && directoryOwner is not null
+                && !directoryOwnerUnverifiable;
             return new(
-                directoryOwnerPaths.Count == 1 ? directoryOwner : null,
-                directoryOwnerPaths.Count == 1
+                hasSingleDirectoryOwner ? directoryOwner : null,
+                hasSingleDirectoryOwner
                     ? null
-                    : "no evaluated project compile inventory is available and source files span zero or multiple discovered project directories");
+                    : "no evaluated project compile inventory is available and source files span zero, ambiguous, or multiple discovered project directories");
         }
 
         HashSet<string> owningProjectPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -387,7 +401,7 @@ internal sealed class ArchitectureMethodBodyPreparationCache : IDisposable
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
         string resolvedProjectPath = Path.GetFullPath(Path.Combine(repositoryRoot, project.Path));
-        ProjectContextKey projectContextKey = ProjectContextKey.Create(
+        var projectContextKey = ProjectContextKey.Create(
             resolvedProjectPath, buildConfiguration, project.TargetFrameworks);
         return GetOrCreate(
             _projectContexts,
