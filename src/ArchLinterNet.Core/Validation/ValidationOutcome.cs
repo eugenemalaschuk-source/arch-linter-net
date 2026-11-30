@@ -56,8 +56,6 @@ public sealed record ValidationOutcome
     public IReadOnlyCollection<string> Cycles { get; init; }
     public IReadOnlyCollection<ArchitectureViolation> CoverageFindings { get; init; }
     public string CoverageConfig { get; init; }
-    // This init accessor is part of the reviewed public receipt contract and must remain public.
-    // ReSharper disable once MemberCanBePrivate.Global
     public IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> UnmatchedIgnoredViolations { get; init; }
     public string UnmatchedIgnoredViolationsConfig { get; init; }
     public IReadOnlyCollection<PolicyConsistencyDiagnostic> PolicyConsistencyFindings { get; init; }
