@@ -2,8 +2,6 @@ using System.Diagnostics;
 using ArchLinterNet.Cli.Abstractions;
 using ArchLinterNet.Cli.Commands;
 using ArchLinterNet.Cli.Commands.Baseline.Application;
-using ArchLinterNet.Cli.Commands.Validate.Application;
-using ArchLinterNet.Core.BuildState;
 using ArchLinterNet.Core.Change;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.PolicyWeakening;

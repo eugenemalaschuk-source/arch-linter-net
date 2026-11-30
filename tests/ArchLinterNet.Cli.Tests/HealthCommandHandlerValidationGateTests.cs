@@ -54,30 +54,35 @@ internal sealed class HealthCommandHandlerValidationGateTests : CliArchitectureT
             RuntimeIdentifier: null);
 
         int exitCode = handler.Execute(options, validationGate: "strict,audit");
-        using JsonDocument document = JsonDocument.Parse(console.StdOut);
+        using var document = JsonDocument.Parse(console.StdOut);
+        string schemaId = document.RootElement.GetProperty("schema_id").GetString()!;
+        string gate = document.RootElement.GetProperty("gate").GetString()!;
+        string health = document.RootElement.GetProperty("health").GetString()!;
 
         Assert.Multiple(() =>
         {
             Assert.That(exitCode, Is.EqualTo(CliExitCodes.ValidationFailure));
-            Assert.That(document.RootElement.GetProperty("schema_id").GetString(),
-                Is.EqualTo("architecture-health/v1"));
-            Assert.That(document.RootElement.GetProperty("gate").GetString(), Is.EqualTo("pass"));
-            Assert.That(document.RootElement.GetProperty("health").GetString(), Is.EqualTo("degrading"));
+            Assert.That(schemaId, Is.EqualTo("architecture-health/v1"));
+            Assert.That(gate, Is.EqualTo("pass"));
+            Assert.That(health, Is.EqualTo("degrading"));
             Assert.That(runtime.LastHealthRequest?.DebtGate.Mode, Is.EqualTo("all"));
         });
     }
 
-    private static ValidationOutcome CreateValidationOutcome(bool passed) => new(
-        Passed: passed,
-        Violations: [],
-        Cycles: [],
-        CoverageFindings: [],
-        CoverageConfig: "off",
-        UnmatchedIgnoredViolations: [],
-        UnmatchedIgnoredViolationsConfig: "off",
-        PolicyConsistencyFindings: [],
-        PolicyConsistencyConfig: "off",
-        CoverageSummaries: [],
-        ClassificationConflicts: [],
-        ClassificationMetadataFailures: []);
+    private static ValidationOutcome CreateValidationOutcome(bool passed)
+    {
+        return new ValidationOutcome(
+            Passed: passed,
+            Violations: [],
+            Cycles: [],
+            CoverageFindings: [],
+            CoverageConfig: "off",
+            UnmatchedIgnoredViolations: [],
+            UnmatchedIgnoredViolationsConfig: "off",
+            PolicyConsistencyFindings: [],
+            PolicyConsistencyConfig: "off",
+            CoverageSummaries: [],
+            ClassificationConflicts: [],
+            ClassificationMetadataFailures: []);
+    }
 }
