@@ -9,6 +9,8 @@ public sealed record ValidationOutcome
 {
     private bool _nativePassed;
     private bool _passed;
+    private IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> _unmatchedIgnoredViolations =
+        Array.Empty<ArchitectureUnmatchedIgnoredViolation>();
 
     public ValidationOutcome(
         bool Passed,
@@ -56,7 +58,11 @@ public sealed record ValidationOutcome
     public IReadOnlyCollection<string> Cycles { get; init; }
     public IReadOnlyCollection<ArchitectureViolation> CoverageFindings { get; init; }
     public string CoverageConfig { get; init; }
-    public IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> UnmatchedIgnoredViolations { get; init; }
+    public IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> UnmatchedIgnoredViolations
+    {
+        get => _unmatchedIgnoredViolations;
+        init => _unmatchedIgnoredViolations = value;
+    }
     public string UnmatchedIgnoredViolationsConfig { get; init; }
     public IReadOnlyCollection<PolicyConsistencyDiagnostic> PolicyConsistencyFindings { get; init; }
     public string PolicyConsistencyConfig { get; init; }
@@ -307,13 +313,14 @@ public sealed record ValidationOutcome
             ordinaryPassed,
             completion);
 
-        return this with
+        ValidationOutcome projected = this with
         {
             Passed = passed,
-            UnmatchedIgnoredViolations = UnmatchedIgnoredViolationsWhenEnforced,
             AssessmentCompletionEvidence = completion,
             ApplicabilityProjection = applicability,
         };
+        projected._unmatchedIgnoredViolations = UnmatchedIgnoredViolationsWhenEnforced;
+        return projected;
     }
 
     /// <summary>Normalized applicability insufficiency findings, when the projection is present.</summary>
