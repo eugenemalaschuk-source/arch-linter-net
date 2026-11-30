@@ -709,11 +709,14 @@ def test_shipped_v082_patch_requires_temporal_fix_and_merged_publisher_pins(
     assert {item["issue"] for item in evidence["excluded_items"]} == {922, 834, 836, 825, 650, 787}
 
 
-def test_shipped_v0101_patch_requires_badge_producer_attempt_correction(
+def test_shipped_v0101_patch_requires_current_maintenance_scope(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    invocations = _stub_gh(monkeypatch, {1105: "MERGED", 1116: "MERGED", 1117: "CLOSED"})
+    invocations = _stub_gh(
+        monkeypatch,
+        {1105: "MERGED", 1116: "MERGED", 1117: "CLOSED", 1163: "CLOSED", 1174: "MERGED"},
+    )
     manifest = _manifest(tmp_path, "0.10.1")
 
     evidence = build_evidence(generator._declarations_directory(), manifest, _COMMIT, _REPOSITORY)
@@ -724,9 +727,11 @@ def test_shipped_v0101_patch_requires_badge_producer_attempt_correction(
     assert evidence["declaration_sha256"] == hashlib.sha256(
         (generator._declarations_directory() / "0.10.1.json").read_bytes()
     ).hexdigest()
-    assert [int(argv[3]) for argv in invocations] == [1105, 1116, 1117]
+    assert [int(argv[3]) for argv in invocations] == [1105, 1116, 1117, 1163, 1174]
     assert [(item["issue"], item["state"]) for item in evidence["required_items"]] == [
         (1105, "closed"),
         (1116, "closed"),
         (1117, "closed"),
+        (1163, "closed"),
+        (1174, "closed"),
     ]
