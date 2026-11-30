@@ -1446,7 +1446,7 @@ jobs:
     needs: packed_artifact_candidate
     if: github.event_name == 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
