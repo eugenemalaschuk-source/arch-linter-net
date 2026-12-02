@@ -21,7 +21,8 @@ internal static class ArchitectureWaiverLifecycleEvaluator
         string mode,
         IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched,
         DateOnly evaluationDate,
-        IReadOnlyCollection<string>? selectedContractIds = null)
+        IReadOnlyCollection<string>? selectedContractIds = null,
+        ArchitectureBaselineLookupWork? work = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(unmatched);
@@ -52,13 +53,44 @@ internal static class ArchitectureWaiverLifecycleEvaluator
             }
         }
 
+        if (declarations.Count == 0)
+        {
+            return Array.Empty<ArchitectureWaiverLifecycleRecord>();
+        }
+
         var records = new List<ArchitectureWaiverLifecycleRecord>(declarations.Count);
+        // Only selected declared occurrences can affect lifecycle. Filter the unmatched input once
+        // against this set so unrelated rows do not inflate the operation-local index.
+        HashSet<WaiverMatchKey> occurrenceIndex = new();
+        foreach (List<WaiverOccurrence> occurrences in declarations.Values)
+        {
+            foreach (WaiverOccurrence occurrence in occurrences)
+            {
+                occurrenceIndex.Add(CreateMatchKey(occurrence));
+            }
+        }
+
+        HashSet<WaiverMatchKey> unmatchedIndex = new();
+        foreach (ArchitectureUnmatchedIgnoredViolation candidate in unmatched)
+        {
+            if (work is not null)
+            {
+                work.UnmatchedRowsVisited++;
+            }
+
+            WaiverMatchKey key = new(candidate.ContractName, candidate.ContractId, candidate.ContractGroup, candidate.IgnoreIndex);
+            if (occurrenceIndex.Contains(key) && unmatchedIndex.Add(key) && work is not null)
+            {
+                work.UnmatchedRowsIndexed++;
+            }
+        }
+
         foreach ((ArchitectureIgnoredViolation ignore, List<WaiverOccurrence> occurrences) in declarations)
         {
             // A source-set alias is one execution instance of the authored declaration. Its
             // lifecycle state is stale only when every selected alias is unmatched; any matching
             // alias keeps the one canonical declaration active (or expired/invalid by precedence).
-            bool isUnmatched = occurrences.All(occurrence => IsUnmatched(occurrence, unmatched));
+            bool isUnmatched = occurrences.All(occurrence => IsUnmatched(occurrence, unmatchedIndex, work));
             records.Add(CreateRecord(document, occurrences[0].Descriptor, ignore, isUnmatched, evaluationDate));
         }
 
@@ -105,13 +137,21 @@ internal static class ArchitectureWaiverLifecycleEvaluator
 
     private static bool IsUnmatched(
         WaiverOccurrence occurrence,
-        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched)
+        IReadOnlySet<WaiverMatchKey> unmatched,
+        ArchitectureBaselineLookupWork? work)
+    {
+        if (work is not null)
+        {
+            work.WaiverOccurrenceLookups++;
+        }
+
+        return unmatched.Contains(CreateMatchKey(occurrence));
+    }
+
+    private static WaiverMatchKey CreateMatchKey(WaiverOccurrence occurrence)
     {
         ArchitectureContractDescriptor descriptor = occurrence.Descriptor;
-        return unmatched.Any(candidate => candidate.ContractName == descriptor.Name
-            && candidate.ContractId == descriptor.Id
-            && candidate.ContractGroup == descriptor.Group
-            && candidate.IgnoreIndex == occurrence.IgnoreIndex);
+        return new WaiverMatchKey(descriptor.Name, descriptor.Id, descriptor.Group, occurrence.IgnoreIndex);
     }
 
     private static ArchitectureWaiverLifecycleRecord CreateRecord(
@@ -183,6 +223,12 @@ internal static class ArchitectureWaiverLifecycleEvaluator
         string source = string.Join("\n", descriptor.Group, descriptor.Id ?? descriptor.Name, ignore.SourceType, ignore.ForbiddenReference);
         return "legacy-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)))[..16];
     }
+
+    private readonly record struct WaiverMatchKey(
+        string ContractName,
+        string? ContractId,
+        string? ContractGroup,
+        int IgnoreIndex);
 
     private sealed record WaiverOccurrence(ArchitectureContractDescriptor Descriptor, int IgnoreIndex);
 }

@@ -303,6 +303,17 @@ public sealed class ArchitectureBaselineApplicationService : IArchitectureBaseli
 
     public BaselineMigrateOutcome Migrate(BaselineMigrateRequest request)
     {
+        return MigrateCore(request, work: null);
+    }
+
+    internal BaselineMigrateOutcome MigrateWithWork(BaselineMigrateRequest request, ArchitectureBaselineLookupWork work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return MigrateCore(request, work);
+    }
+
+    private BaselineMigrateOutcome MigrateCore(BaselineMigrateRequest request, ArchitectureBaselineLookupWork? work)
+    {
         if (!request.DryRun)
         {
             if (string.IsNullOrWhiteSpace(request.OutputPath))
@@ -340,6 +351,7 @@ public sealed class ArchitectureBaselineApplicationService : IArchitectureBaseli
                 false, null, 0, 0, 0, Array.Empty<BaselineMigrateEntryReport>(), configViolations);
         }
 
+        var candidateIndex = new ArchitectureBaselineCandidateIndex(candidates, useStructuredIdentity: false, work);
         var report = new List<BaselineMigrateEntryReport>();
         var migratedEntries = new List<ArchitectureBaselineComparisonEntry>();
         int matched = 0, stale = 0, ambiguous = 0;
@@ -350,12 +362,17 @@ public sealed class ArchitectureBaselineApplicationService : IArchitectureBaseli
             {
                 foreach (var ignore in entry.IgnoredViolations)
                 {
-                    List<ArchitectureBaselineCandidate> matches = candidates
-                        .Where(c => c.ContractGroup == groupName
-                            && string.Equals(c.ContractId, entry.Id, StringComparison.OrdinalIgnoreCase)
-                            && c.SourceType == ignore.SourceType
-                            && c.ForbiddenReference == ignore.ForbiddenReference)
-                        .ToList();
+                    if (work is not null)
+                    {
+                        work.CandidateLookups++;
+                    }
+
+                    IReadOnlyList<ArchitectureBaselineCandidate> matches = candidateIndex.FindLegacy(
+                        groupName, entry.Id, ignore.SourceType, ignore.ForbiddenReference);
+                    if (work is not null)
+                    {
+                        work.CandidateMatchesReturned += matches.Count;
+                    }
 
                     if (matches.Count == 1)
                     {
