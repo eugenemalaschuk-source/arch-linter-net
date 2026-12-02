@@ -1,29 +1,41 @@
 # GitHub Actions storage budget and monitoring
 
-## Verified billing and ownership
+## Billing, ownership, and alerts
 
 Verified in the signed-in GitHub Billing UI on 2026-12-02:
 
-- The account is on GitHub Free ($0/month).
-- For November 1–30, 2026, the Actions usage view showed `Actions storage` at 1,538.95 GB-hours, $0.52 gross and $0 billed. The December 1–31 usage view showed $7.36 gross metered use and $7.36 included usage when inspected; these are usage-meter values, not an invoice.
-- The Packages tab showed 0 GB storage used out of 0.5 GB included and 0 GB transfer used out of 1 GB included. All four profile packages—`ArchLinterNet.Cli`, `ArchLinterNet.Testing`, `ArchLinterNet.Core`, and `ArchLinterNet.CEL`—showed **public** visibility. No visibility change is needed.
-- `gh repo list eugenemalaschuk-source --limit 1000` returned this repository as the only owned repository. The artifact API snapshots below are repository-scoped and should not be confused with the account billing meter.
+- The personal account is on GitHub Free ($0/month). For November 1–30, 2026, the account usage view showed Actions storage at 1,538.95 GB-hours, $0.52 gross and $0 billed. The December 1–31 usage view showed $7.36 gross metered use and $7.36 included usage when inspected; these are account usage-meter values, not an invoice.
+- The account Packages tab showed 0 GB storage used out of 0.5 GB included and 0 GB transfer used out of 1 GB included. All four profile packages—`ArchLinterNet.Cli`, `ArchLinterNet.Testing`, `ArchLinterNet.Core`, and `ArchLinterNet.CEL`—showed **public** visibility. No visibility change is needed.
+- `gh repo list eugenemalaschuk-source --limit 1000` returned this repository as the only owned repository. That list and the repository artifact API do not establish which repository or organization caused an account-level billing meter value; do not attribute exact charges to this repository without a billing breakdown that identifies it.
+- GitHub account **Budgets and alerts** showed **Included usage alerts: On** when checked. The requested 90% and 100% included-usage email alerts were already enabled; no account setting change was needed.
 
-The account can show $0 billed while artifact storage is above its included allowance: Actions storage accrues over time, and public package usage is free. Deleting current artifacts reduces current and future storage accrual; it does not reverse previously accrued usage.
+Compare billing and repository measurements as separate evidence. Account usage meters are account-scoped, while the inventory below measures non-expired artifact bytes for this repository. Deleting current artifacts does not reverse previously accrued usage.
 
 ### Reproducible manual checks
 
-1. Open **GitHub account Settings → Billing & licensing → Usage**. Select the relevant billing period, inspect Actions and Packages separately, and record SKU, gross usage, included usage, and billed amount. Compare the Actions storage line; do not infer storage from runner-minute charges.
-1. Open the account **Packages** tab and inspect each package's settings page. Confirm the four package identities above each say `This package is currently public`; do not change visibility as part of this remediation.
-1. For the live repository artifact snapshot, run `gh api --paginate repos/eugenemalaschuk-source/arch-linter-net/actions/artifacts?per_page=100` and sum `size_in_bytes` only where `expired` is false. Use each artifact's `workflow_run.id` to verify its producer run status before any manual deletion. The repository's scheduled/manual inventory workflow reports the same current non-expired byte total without mutation.
+1. Open **GitHub account Settings → Billing & licensing → Usage**. Select the relevant period, inspect Actions and Packages separately, and record product/SKU, gross usage, included usage, and billed amount. Do not infer repository usage from runner-minute charges or from the artifact API total.
 
-References: [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits), [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [GitHub Packages billing](https://docs.github.com/en/billing/concepts/product-billing/github-packages), and [viewing product usage](https://docs.github.com/en/billing/how-tos/products/view-productlicense-use).
+1. Open the account **Packages** tab and inspect each package's settings page. Confirm the four package identities above each say `This package is currently public`; do not change visibility as part of storage remediation.
+
+1. Run the read-only inventory workflow manually, or produce a local ID-level snapshot in Git Bash:
+
+   ```bash
+   GITHUB_REPOSITORY=eugenemalaschuk-source/arch-linter-net \
+   GITHUB_TOKEN="$(gh auth token)" \
+   python3 tools/scripts/actions_storage_inventory.py --json \
+     > actions-artifact-inventory-$(date -u +%Y%m%dT%H%M%SZ).json
+   ```
+
+   The JSON contains the stable total and each artifact's ID, name, size, expiry/creation time, producer run ID, branch, and head SHA. The script writes only to stdout; shell redirection creates the local manifest. Do not put the token in the manifest or commit it.
+
+References: [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits), [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [GitHub Packages billing](https://docs.github.com/en/billing/concepts/product-billing/github-packages), [viewing product usage](https://docs.github.com/en/billing/how-tos/products/view-productlicense-use), and [billing budgets and alerts](https://docs.github.com/en/billing/how-tos/set-up-budgets).
 
 ## Retention and preservation policy
 
 | Evidence | Retention | Consumer and recovery |
 | --- | ---: | --- |
-| PR CI coverage, Checkpoint B, and architecture report artifacts | 1 day | Same-run consumers and the completed-CI publisher; if unavailable or expired, rerun the complete CI workflow. Consumers remain fail-closed and never use another run's evidence. |
+| PR CI coverage, Checkpoint B, and transient architecture-report artifacts | 1 day | Same-run consumers. Preserve while the PR remains open; otherwise remove only after same-run consumers and required publishers have completed. If required evidence is unavailable before merge, run complete CI again for the exact PR head. |
+| `architecture-health` and `architecture-health-badge-v1` | 90 days | The trusted publisher on `push` to `main` consumes the exact merged PR's Architecture Coverage run. If that PR is still open and evidence is missing, a new full CI run on the exact head can regenerate it. If publication fails transiently, rerun the same publisher run only while the source evidence is present and `main` still has the expected SHA. Missing, expired, or mismatched evidence fails closed; use a new reviewed PR cycle to produce fresh evidence. Never reuse another run's artifact. |
 | Main Quality coverage evidence | 1 day (existing) | Coverage inventory and Sonar jobs in the same workflow run. |
 | Qodana evidence | 2 days | Exact-run default-branch publisher; if unavailable or expired, the required Qodana result remains failed/unassessable and the PR scan must be rerun. |
 | Release candidate, package, provenance, and audit evidence | Existing policy, unchanged | Release validation and publication; retained under release workflow rules. |
@@ -31,11 +43,22 @@ References: [GitHub Actions limits](https://docs.github.com/en/actions/reference
 | OpenSSF Scorecard results | 5 days (existing) | Code-scanning import and review. |
 | Package publication cleanup | Five complete builds (existing) | `main-packages.yml`; package smoke and retention logic remain unchanged. |
 
-The inventory workflow is weekly and manually dispatched. Its token has `actions: read` and `contents: read`; a 400 MiB threshold emits a warning only. The workflow does not upload an inventory artifact, delete artifacts, or run for pull requests.
+The inventory workflow runs every three hours and can also be dispatched manually. Its token has only `actions: read` and `contents: read`. It emits a notice at 300 MiB and a warning at 400 MiB; neither threshold gates pull-request CI. Pagination must produce two consecutive identical complete snapshots within three attempts. Incomplete or unstable collection reports an error instead of a partial total. The workflow does not upload or delete artifacts and has no pull-request trigger.
+
+## Manual cleanup procedure
+
+Artifact deletion is a separate, manual action. Before any deletion:
+
+1. Generate and retain the complete JSON manifest above. Record its generation time and repository.
+1. Select candidates only from this explicit transient-name allowlist: `dotnet-coverage-core-1`, `dotnet-coverage-core-2`, `dotnet-coverage-other`, `checkpoint-b-pr-candidate`, `checkpoint-b-pr-windows-x64-*`, `checkpoint-b-pr-macos-arm64-*`, `checkpoint-b-pr-platform-windows-x64`, `checkpoint-b-pr-platform-macos-arm64`, `architecture-candidate-v1`, `architecture-ci-dag-v1`, `architecture-strict`, `architecture-audit`, `architecture-coverage-report`, `architecture-health-analysis-profile`, `architecture-change`, `architecture-pr-report-v1`, and `qodana-evidence-*`. Prefix entries are limited to the exact matrix/run-specific names emitted by the current workflows. Do not use a broad `architecture-*` pattern.
+1. Require a completed successful producer run and validate each artifact's `workflow_run_id`, branch, and head SHA against GitHub's run metadata. For merged PR artifacts, also verify that the trusted post-merge publisher completed successfully for that exact source run and merge SHA. Preserve every artifact from an open PR and every artifact with missing, ambiguous, or mismatched provenance. Keep `architecture-health` and `architecture-health-badge-v1` out of the deletion allowlist under all circumstances; allow them to expire naturally.
+1. Review the exact artifact IDs and sizes to be deleted, then record each requested ID and GitHub's deletion response alongside the pre-deletion manifest. Do not delete on the basis of names, aggregate counts, or age alone.
+
+No scheduled or pull-request workflow has artifact deletion permission. Package visibility, package cleanup policy, release artifacts, fuzzing evidence, Scorecard results, and ambiguous producer/publisher groups remain outside this procedure.
 
 ## Measured repository footprint
 
-The issue-evidence inventory and the cleanup measurements below are GitHub Actions artifact API snapshots. Sizes sum `size_in_bytes` for non-expired repository artifacts and are shown in MiB (1 MiB = 1,048,576 bytes); these are not account billing invoices.
+The inventory and cleanup measurements below are repository-scoped GitHub Actions artifact API snapshots. Sizes sum `size_in_bytes` for non-expired artifacts and are shown in MiB (1 MiB = 1,048,576 bytes); these are not billing invoices.
 
 | Workflow group | Historical live artifacts at 2026-12-02 09:44 UTC | Historical size | Live artifacts after cleanup at 2026-12-02 10:29 UTC | Size after cleanup |
 | --- | ---: | ---: | ---: | ---: |
@@ -47,9 +70,11 @@ The issue-evidence inventory and the cleanup measurements below are GitHub Actio
 | Other/unclassified historical workflows | 785 | 3.86 MiB | 785 | 3.86 MiB |
 | **Total** | **3,009** | **1,524.08 MiB** | **1,076** | **153.48 MiB** |
 
-For an immediate before/after comparison around the targeted cleanup, the live repository inventory measured **2,928 artifacts / 1,471.96 MiB at 2026-12-02 10:21:34 UTC** and **1,076 artifacts / 153.48 MiB at 2026-12-02 10:29:25 UTC**. The measured reduction was **1,318.48 MiB**. GitHub accepted deletion requests for 1,853 exact artifact IDs totaling 1,318.49 MiB; one request was retried individually and returned HTTP 204. A small byte/count difference between requested and net inventory reflects concurrent expiry or artifact activity between snapshots.
+For an immediate before/after comparison around the targeted cleanup, the live repository inventory measured **2,928 artifacts / 1,471.96 MiB at 2026-12-02 10:21:34 UTC** and **1,076 / 153.48 MiB at 2026-12-02 10:29:25 UTC**. The measured reduction was **1,318.48 MiB**. GitHub accepted deletion requests for 1,853 exact artifact IDs totaling 1,318.49 MiB; one request was retried individually and returned HTTP 204. A small byte/count difference between requested and net inventory reflects concurrent expiry or artifact activity between snapshots.
 
-The final cleanup allowlist contained only completed producer runs with one uniquely matched completed publisher within two minutes: CI artifacts older than 24 hours named `dotnet-coverage-*`, `checkpoint-b-pr-*`, or `architecture-*`, and Qodana evidence older than 48 hours named `qodana-evidence-*`. Four ambiguous publisher groups and 724 candidate-name artifacts whose workflow was outside the latest 1,000 indexed runs were preserved. No incomplete producer, unmatched publisher, release, security, Scorecard, package, or other workflow artifact was deleted.
+The historical cleanup used a broad `architecture-*` name pattern and did not retain a complete pre-deletion ID manifest. That pattern is not approved for future cleanup. The available record identifies the one retried deletion as artifact ID `15421361519`, named `architecture-change`, from run `46506447162` on PR #1177. PR #1177 had merged on 2026-11-30, and its post-merge badge publication run `46511000029` succeeded before cleanup. This known deletion therefore followed publication, but it does not reconstruct the other 1,852 IDs.
+
+PRs #1159 and #1173 were open during cleanup. The available API audit found no live badge evidence for either that could have been removed: #1159's source CI artifacts had expired under their previous two-day TTL before cleanup; #1173's CI and Qodana source runs had no artifacts in the API snapshot. Because the complete deletion manifest was not retained, this is a bounded audit from available run metadata, not an independently reproducible ID-by-ID proof that no other evidence was deleted.
 
 | Measurement | Live artifacts | Stored size | Timestamp |
 | --- | ---: | ---: | --- |

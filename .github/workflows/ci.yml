@@ -1013,7 +1013,7 @@ jobs:
             architecture-pr-report/repository-metrics-badge.json
             architecture-pr-report/repository.json
             architecture-pr-report/structure.json
-          retention-days: 1
+          retention-days: 90
 
       - name: Upload architecture Health analysis profile
         if: always() && hashFiles('architecture-pr-report/architecture-health.analysis-profile.json') != ''
@@ -1051,7 +1051,7 @@ jobs:
             architecture-health-badge-artifact/architecture-health-badge.json
             architecture-health-badge-artifact/architecture-health-badge.manifest.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 90
 
       - name: Remove architecture report base worktree
         if: always() && steps.architecture_report_base.outcome == 'success'
