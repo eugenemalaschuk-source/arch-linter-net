@@ -156,6 +156,7 @@ test-tooling-coverage:  ## Run all Python tooling tests with coverage (coverage-
 		tools/scripts/tests/test_check_evergreen_docs_edges.py \
 		tools/scripts/tests/test_architecture_candidate.py \
 		tools/scripts/tests/test_test_coverage_badge.py \
+		tools/scripts/tests/test_actions_storage_inventory.py \
 		tools/scripts/tests/test_verify_core_unit_shards.py \
 		tools/scripts/tests/test_classify_pr_traffic_mix.py \
 		tests/qodana \

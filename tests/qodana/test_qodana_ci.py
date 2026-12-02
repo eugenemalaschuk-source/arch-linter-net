@@ -546,8 +546,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("name: Qodana Community .NET (scan)", workflow)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", workflow)
-        self.assertIn("actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68", workflow)
+        self.assertIn("actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73", workflow)
         self.assertIn("global-json-file: source/global.json", workflow)
+        self.assertIn("retention-days: 2", workflow)
         self.assertIn("QODANA_DOTNET_ROOT", workflow)
         self.assertEqual(["contracts"], re.findall(r"(?m)^\s*needs:\s*(\S+)\s*$", workflow))
         for forbidden in (r"secrets[.\[]", r"pull_request_target",
