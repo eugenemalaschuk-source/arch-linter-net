@@ -201,8 +201,8 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
     [Test]
     public void RunSourceScan_ExcludesGeneratedFilesBeforeOwnershipResolution()
     {
-        const string repositoryRoot = "/fake/repo";
-        string sourceRoot = Path.Combine(repositoryRoot, "src");
+        const string RepositoryRoot = "/fake/repo";
+        string sourceRoot = Path.Combine(RepositoryRoot, "src");
         string sourceFile = Path.Combine(sourceRoot, "App", "Owned.cs");
         string generatedFile = Path.Combine(sourceRoot, "obj", "Generated.g.cs");
         FakeArchitectureFileSystem fileSystem = new();
@@ -212,7 +212,7 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
         BenchmarkWorkObserver observer = new();
         ArchitectureSourceFileFactTraversal traversal = new(
             [typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly],
-            repositoryRoot,
+            RepositoryRoot,
             ["src"],
             preprocessorSymbols: null,
             fileSystem,

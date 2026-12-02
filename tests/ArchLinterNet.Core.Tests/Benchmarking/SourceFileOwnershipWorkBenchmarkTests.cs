@@ -196,8 +196,8 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
 
     private static Fixture CreateFixture(int projectCount, int sourceFileCount)
     {
-        const string repositoryRoot = "/fake/repo";
-        string absoluteSourceRoot = Path.Combine(repositoryRoot, "src");
+        const string RepositoryRoot = "/fake/repo";
+        string absoluteSourceRoot = Path.Combine(RepositoryRoot, "src");
         FakeArchitectureFileSystem fileSystem = new();
         fileSystem.AddDirectory(absoluteSourceRoot);
         Dictionary<string, string> ownership = new(StringComparer.Ordinal);
@@ -210,7 +210,7 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
         for (int fileIndex = 0; fileIndex < sourceFileCount; fileIndex++)
         {
             string relativePath = $"src/Project000/Feature{fileIndex:D3}/Type{fileIndex:D3}.cs";
-            string absolutePath = Path.Combine(repositoryRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            string absolutePath = Path.Combine(RepositoryRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
             string source = $"namespace Synthetic.SourceOwnership; public sealed class Type{fileIndex:D3} {{ }}";
             fileSystem.AddFile(absolutePath, source, DateTime.UnixEpoch);
         }
