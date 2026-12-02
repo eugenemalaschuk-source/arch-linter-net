@@ -1,6 +1,5 @@
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Model;
-using ArchLinterNet.Core.Reporting;
 using ArchLinterNet.Core.Validation;
 using NUnit.Framework;
 
@@ -70,16 +69,16 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             Assert.That(work.CandidateRowsIndexed, Is.EqualTo(candidateCount));
             Assert.That(work.CandidateLookups, Is.EqualTo(baselineCount));
             Assert.That(work.CandidateMatchesReturned, Is.EqualTo((long)baselineCount * candidateCount));
-            Assert.That(work.CandidateRowsScanned, Is.Zero);
-            Assert.That(work.NewCandidateRowsScanned, Is.EqualTo(candidateCount));
+            Assert.That(work.NewCandidateRowsVisited, Is.EqualTo(candidateCount));
         });
     }
 
     private static void AssertMigrationWork(int baselineCount, int candidateCount, string expectedDigest)
     {
         ArchitectureBaselineDocument baseline = CreateBaseline(1, baselineCount);
-        ArchitectureBaselineApplicationService service = CreateApplicationService(
-            baseline, CreateCandidates(candidateCount, structured: false));
+        IReadOnlyList<ArchitectureBaselineCandidate> candidates = CreateCandidates(candidateCount, structured: false);
+        Scenario scenario = new(CreatePolicy(), baseline, candidates);
+        ArchitectureBaselineApplicationService service = CreateApplicationService(baseline, candidates);
         var request = new BaselineMigrateRequest
         {
             PolicyPath = "synthetic.arch.yml",
@@ -88,17 +87,30 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         };
         ArchitectureBaselineLookupWork work = new();
         BaselineMigrateOutcome result = service.MigrateWithWork(request, work);
+        BaselineMigrateOutcome legacyReference = MigrateWithLegacyCandidateScans(scenario);
 
         Assert.Multiple(() =>
         {
-            Assert.That(MigrationDigest(result), Is.EqualTo(expectedDigest));
+            Assert.That(MigrationReportDigest(result), Is.EqualTo(expectedDigest));
+            Assert.That(MigrationDigest(result), Is.EqualTo(MigrationDigest(legacyReference)));
             Assert.That(result.AmbiguousCount, Is.EqualTo(baselineCount));
             Assert.That(result.Report, Has.Count.EqualTo(baselineCount));
             Assert.That(result.Report.Select(entry => entry.MatchCount), Is.All.EqualTo(candidateCount));
             Assert.That(work.CandidateRowsIndexed, Is.EqualTo(candidateCount));
             Assert.That(work.CandidateLookups, Is.EqualTo(baselineCount));
             Assert.That(work.CandidateMatchesReturned, Is.EqualTo((long)baselineCount * candidateCount));
-            Assert.That(work.CandidateRowsScanned, Is.Zero);
+        });
+    }
+
+    private static string MigrationReportDigest(BaselineMigrateOutcome outcome)
+    {
+        return Digest(new
+        {
+            outcome.Succeeded,
+            outcome.MatchedCount,
+            outcome.StaleCount,
+            outcome.AmbiguousCount,
+            outcome.Report,
         });
     }
 
@@ -118,7 +130,6 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             Assert.That(work.UnmatchedRowsVisited, Is.EqualTo(unmatchedCount));
             Assert.That(work.UnmatchedRowsIndexed, Is.Zero);
             Assert.That(work.WaiverOccurrenceLookups, Is.EqualTo(waiverCount));
-            Assert.That(work.UnmatchedRowsScanned, Is.Zero);
         });
     }
 
@@ -136,7 +147,6 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             Assert.That(candidates, Has.Count.EqualTo(findingCount));
             Assert.That(work.OwnerDescriptorsIndexed, Is.EqualTo(ownerCount));
             Assert.That(work.OwnerLookups, Is.EqualTo(findingCount));
-            Assert.That(work.OwnerDescriptorsScanned, Is.Zero);
         });
     }
 }

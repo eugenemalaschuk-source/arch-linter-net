@@ -36,7 +36,6 @@ public sealed class ArchitectureLifecycleLookupIndexTests
             Assert.That(work.UnmatchedRowsVisited, Is.EqualTo(unmatchedCount));
             Assert.That(work.UnmatchedRowsIndexed, Is.Zero);
             Assert.That(work.WaiverOccurrenceLookups, Is.EqualTo(waiverCount));
-            Assert.That(work.UnmatchedRowsScanned, Is.Zero);
         });
     }
 
@@ -113,7 +112,6 @@ public sealed class ArchitectureLifecycleLookupIndexTests
             Assert.That(candidates, Has.Count.EqualTo(findingCount));
             Assert.That(work.OwnerDescriptorsIndexed, Is.EqualTo(ownerCount));
             Assert.That(work.OwnerLookups, Is.EqualTo(findingCount));
-            Assert.That(work.OwnerDescriptorsScanned, Is.Zero);
         });
     }
 
@@ -180,11 +178,13 @@ public sealed class ArchitectureLifecycleLookupIndexTests
         };
     }
 
-    private static IReadOnlyList<ArchitectureFinding> CreateApplicabilityFindings(int ownerCount, int findingCount) =>
-        Enumerable.Range(0, findingCount)
+    private static IReadOnlyList<ArchitectureFinding> CreateApplicabilityFindings(int ownerCount, int findingCount)
+    {
+        return Enumerable.Range(0, findingCount)
             .Select(index => CreateApplicabilityFinding(
                 $"owner-{ownerCount - 1}", "layout_convention_applicability", $"control-{index}"))
             .ToArray();
+    }
 
     private static ArchitectureFinding CreateApplicabilityFinding(
         string contractId,

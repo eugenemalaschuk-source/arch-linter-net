@@ -67,10 +67,12 @@ internal sealed class ArchitectureBaselineCandidateIndex
         }
     }
 
-    internal IReadOnlyList<ArchitectureBaselineCandidate> CandidatesForGroup(string groupName) =>
-        _byGroup.TryGetValue(groupName, out List<ArchitectureBaselineCandidate>? candidates)
+    internal IReadOnlyList<ArchitectureBaselineCandidate> CandidatesForGroup(string groupName)
+    {
+        return _byGroup.TryGetValue(groupName, out List<ArchitectureBaselineCandidate>? candidates)
             ? candidates
             : Array.Empty<ArchitectureBaselineCandidate>();
+    }
 
     internal IReadOnlyList<ArchitectureBaselineCandidate> FindLegacy(
         string groupName,
@@ -136,31 +138,41 @@ internal sealed class ArchitectureBaselineCandidateIndex
     {
         internal static LegacyKeyComparer Instance { get; } = new();
 
-        public bool Equals(LegacyKey left, LegacyKey right) =>
-            string.Equals(left.GroupName, right.GroupName, StringComparison.Ordinal)
-            && string.Equals(left.ContractId, right.ContractId, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(left.SourceType, right.SourceType, StringComparison.Ordinal)
-            && string.Equals(left.ForbiddenReference, right.ForbiddenReference, StringComparison.Ordinal);
+        public bool Equals(LegacyKey left, LegacyKey right)
+        {
+            return string.Equals(left.GroupName, right.GroupName, StringComparison.Ordinal)
+                && string.Equals(left.ContractId, right.ContractId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(left.SourceType, right.SourceType, StringComparison.Ordinal)
+                && string.Equals(left.ForbiddenReference, right.ForbiddenReference, StringComparison.Ordinal);
+        }
 
-        public int GetHashCode(LegacyKey key) => HashCode.Combine(
-            StringComparer.Ordinal.GetHashCode(key.GroupName),
-            StringComparer.OrdinalIgnoreCase.GetHashCode(key.ContractId),
-            StringComparer.Ordinal.GetHashCode(key.SourceType),
-            StringComparer.Ordinal.GetHashCode(key.ForbiddenReference));
+        public int GetHashCode(LegacyKey key)
+        {
+            return HashCode.Combine(
+                StringComparer.Ordinal.GetHashCode(key.GroupName),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(key.ContractId),
+                StringComparer.Ordinal.GetHashCode(key.SourceType),
+                StringComparer.Ordinal.GetHashCode(key.ForbiddenReference));
+        }
     }
 
     private sealed class StructuredKeyComparer : IEqualityComparer<StructuredKey>
     {
         internal static StructuredKeyComparer Instance { get; } = new();
 
-        public bool Equals(StructuredKey left, StructuredKey right) =>
-            string.Equals(left.GroupName, right.GroupName, StringComparison.Ordinal)
-            && string.Equals(left.ContractId, right.ContractId, StringComparison.OrdinalIgnoreCase)
-            && left.Identity == right.Identity;
+        public bool Equals(StructuredKey left, StructuredKey right)
+        {
+            return string.Equals(left.GroupName, right.GroupName, StringComparison.Ordinal)
+                && string.Equals(left.ContractId, right.ContractId, StringComparison.OrdinalIgnoreCase)
+                && left.Identity == right.Identity;
+        }
 
-        public int GetHashCode(StructuredKey key) => HashCode.Combine(
-            StringComparer.Ordinal.GetHashCode(key.GroupName),
-            StringComparer.OrdinalIgnoreCase.GetHashCode(key.ContractId),
-            key.Identity);
+        public int GetHashCode(StructuredKey key)
+        {
+            return HashCode.Combine(
+                StringComparer.Ordinal.GetHashCode(key.GroupName),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(key.ContractId),
+                key.Identity);
+        }
     }
 }

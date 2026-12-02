@@ -290,7 +290,7 @@ public static class ArchitectureBaselineComparer
         {
             if (work is not null)
             {
-                work.NewCandidateRowsScanned++;
+                work.NewCandidateRowsVisited++;
             }
 
             if (candidate.ContractGroup != scope.GroupName || candidate.ContractId == null)

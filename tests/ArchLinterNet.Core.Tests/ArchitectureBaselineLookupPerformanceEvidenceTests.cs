@@ -80,8 +80,13 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             VariedDimension = variedDimension,
             BaselineEntries = baselineCount,
             Candidates = candidateCount,
-            LegacyWork = new { CandidateRows = work.CandidateRowsScanned, NewCandidateRows = work.NewCandidateRowsScanned },
-            IndexedWork = new { CandidateRows = work.CandidateRowsIndexed, Lookups = work.CandidateLookups, Matches = work.CandidateMatchesReturned },
+            IndexedWork = new
+            {
+                CandidateRowsIndexed = work.CandidateRowsIndexed,
+                CandidateLookups = work.CandidateLookups,
+                CandidateMatchesReturned = work.CandidateMatchesReturned,
+                NewCandidateRowsVisited = work.NewCandidateRowsVisited,
+            },
             CanonicalReportSha256 = digest,
             Samples = samples,
             MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
@@ -117,8 +122,12 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             VariedDimension = variedDimension,
             BaselineEntries = baselineCount,
             Candidates = candidateCount,
-            LegacyWork = new { CandidateRows = work.CandidateRowsScanned },
-            IndexedWork = new { CandidateRows = work.CandidateRowsIndexed, Lookups = work.CandidateLookups, Matches = work.CandidateMatchesReturned },
+            IndexedWork = new
+            {
+                CandidateRowsIndexed = work.CandidateRowsIndexed,
+                CandidateLookups = work.CandidateLookups,
+                CandidateMatchesReturned = work.CandidateMatchesReturned,
+            },
             CanonicalReportSha256 = digest,
             Samples = samples,
             MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
@@ -150,7 +159,6 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             VariedDimension = variedDimension,
             Waivers = waiverCount,
             UnmatchedOccurrences = unmatchedCount,
-            LegacyWork = new { UnmatchedRows = work.UnmatchedRowsScanned },
             IndexedWork = new
             {
                 Visited = work.UnmatchedRowsVisited,
@@ -188,8 +196,7 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             VariedDimension = variedDimension,
             OwnerDescriptors = ownerCount,
             Findings = findingCount,
-            LegacyWork = new { OwnerDescriptors = work.OwnerDescriptorsScanned },
-            IndexedWork = new { OwnerDescriptors = work.OwnerDescriptorsIndexed, Lookups = work.OwnerLookups },
+            IndexedWork = new { OwnerDescriptorsIndexed = work.OwnerDescriptorsIndexed, OwnerLookups = work.OwnerLookups },
             CanonicalReportSha256 = digest,
             Samples = samples,
             MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
@@ -224,15 +231,18 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         return samples;
     }
 
-    private static ArchitectureContractDocument CreatePolicy() => new()
+    private static ArchitectureContractDocument CreatePolicy()
     {
-        Version = 1,
-        Name = "Synthetic baseline lookup policy",
-        Contracts = new ArchitectureContractGroups
+        return new ArchitectureContractDocument
         {
-            Strict = [new ArchitectureDependencyContract { Id = "synthetic-rule", Name = "synthetic-rule", Source = "Synthetic.Source" }],
-        },
-    };
+            Version = 1,
+            Name = "Synthetic baseline lookup policy",
+            Contracts = new ArchitectureContractGroups
+            {
+                Strict = [new ArchitectureDependencyContract { Id = "synthetic-rule", Name = "synthetic-rule", Source = "Synthetic.Source" }],
+            },
+        };
+    }
 
     private static ArchitectureBaselineDocument CreateBaseline(int version, int count)
     {
@@ -272,22 +282,25 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             identity, SourceType, ForbiddenReference, "synthetic baseline");
     }
 
-    private static ArchitectureBaselineIgnoredViolation CloneIgnore(ArchitectureBaselineIgnoredViolation source) => new()
+    private static ArchitectureBaselineIgnoredViolation CloneIgnore(ArchitectureBaselineIgnoredViolation source)
     {
-        SourceType = source.SourceType,
-        ForbiddenReference = source.ForbiddenReference,
-        Reason = source.Reason,
-        IdentityVersion = source.IdentityVersion,
-        ContractFamily = source.ContractFamily,
-        Kind = source.Kind,
-        SourceAssembly = source.SourceAssembly,
-        SourceMember = source.SourceMember,
-        TargetAssembly = source.TargetAssembly,
-        TargetType = source.TargetType,
-        TargetMember = source.TargetMember,
-        Occurrence = source.Occurrence,
-        Configuration = source.Configuration,
-    };
+        return new ArchitectureBaselineIgnoredViolation
+        {
+            SourceType = source.SourceType,
+            ForbiddenReference = source.ForbiddenReference,
+            Reason = source.Reason,
+            IdentityVersion = source.IdentityVersion,
+            ContractFamily = source.ContractFamily,
+            Kind = source.Kind,
+            SourceAssembly = source.SourceAssembly,
+            SourceMember = source.SourceMember,
+            TargetAssembly = source.TargetAssembly,
+            TargetType = source.TargetType,
+            TargetMember = source.TargetMember,
+            Occurrence = source.Occurrence,
+            Configuration = source.Configuration,
+        };
+    }
 
     private static IReadOnlyList<ArchitectureBaselineCandidate> CreateCandidates(int count, bool structured)
     {
@@ -298,18 +311,21 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             .ToArray();
     }
 
-    private static ArchitectureViolationIdentity CreateIdentity() => new(
-        ArchitectureViolationIdentity.CurrentVersion,
-        "strict",
-        "dependency",
-        "synthetic-rule",
-        null,
-        "Synthetic.SourceType",
-        null,
-        null,
-        null,
-        "Synthetic.Target",
-        0);
+    private static ArchitectureViolationIdentity CreateIdentity(int occurrence = 0)
+    {
+        return new ArchitectureViolationIdentity(
+            ArchitectureViolationIdentity.CurrentVersion,
+            "strict",
+            "dependency",
+            "synthetic-rule",
+            null,
+            "Synthetic.SourceType",
+            null,
+            null,
+            null,
+            "Synthetic.Target",
+            occurrence);
+    }
 
     private static ArchitectureBaselineApplicationService CreateApplicationService(
         ArchitectureBaselineDocument baseline,
@@ -325,36 +341,40 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             setup,
             new FakeContractHandlerRegistry(),
             new FakeContractExecutor(),
-            new FakeBaselineGenerator(),
+            new ArchitectureBaselineGenerator(),
             new FakeBaselineLoadingService { DocumentToReturn = baseline });
     }
 
-    private static ArchitectureContractDocument CreateWaiverPolicy(int count) => new()
+    private static ArchitectureContractDocument CreateWaiverPolicy(int count)
     {
-        Version = 2,
-        Name = "Synthetic waiver lookup policy",
-        Contracts = new ArchitectureContractGroups
+        return new ArchitectureContractDocument
         {
-            Strict = Enumerable.Range(0, count)
-                .Select(index => new ArchitectureDependencyContract
-                {
-                    Id = $"waiver-contract-{index:D6}",
-                    Name = $"waiver-contract-{index:D6}",
-                    Source = "Synthetic.Source",
-                    IgnoredViolations = [new ArchitectureIgnoredViolation
+            Version = 2,
+            Name = "Synthetic waiver lookup policy",
+            Contracts = new ArchitectureContractGroups
+            {
+                Strict = Enumerable.Range(0, count)
+                    .Select(index => new ArchitectureDependencyContract
                     {
-                        WaiverId = $"ARCH-IGN-{index:D6}",
-                        SourceType = "Synthetic.SourceType",
-                        ForbiddenReference = "Synthetic.Target",
-                        Reason = "synthetic waiver",
-                    }],
-                })
-                .ToList(),
-        },
-    };
+                        Id = $"waiver-contract-{index:D6}",
+                        Name = $"waiver-contract-{index:D6}",
+                        Source = "Synthetic.Source",
+                        IgnoredViolations = [new ArchitectureIgnoredViolation
+                        {
+                            WaiverId = $"ARCH-IGN-{index:D6}",
+                            SourceType = "Synthetic.SourceType",
+                            ForbiddenReference = "Synthetic.Target",
+                            Reason = "synthetic waiver",
+                        }],
+                    })
+                    .ToList(),
+            },
+        };
+    }
 
-    private static IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> CreateUnmatched(int count) =>
-        Enumerable.Range(0, count)
+    private static IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> CreateUnmatched(int count)
+    {
+        return Enumerable.Range(0, count)
             .Select(index => new ArchitectureUnmatchedIgnoredViolation(
                 $"unmatched-contract-{index:D6}",
                 $"unmatched-{index:D6}",
@@ -366,23 +386,27 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
                 ContractGroup = "strict",
             })
             .ToArray();
+    }
 
-    private static ArchitectureContractDocument CreateApplicabilityPolicy(int count) => new()
+    private static ArchitectureContractDocument CreateApplicabilityPolicy(int count)
     {
-        Version = 1,
-        Name = "Synthetic applicability lookup policy",
-        Contracts = new ArchitectureContractGroups
+        return new ArchitectureContractDocument
         {
-            StrictLayoutConventionApplicability = Enumerable.Range(0, count)
-                .Select(index => new ArchitectureLayoutConventionApplicabilityContract
-                {
-                    Id = $"owner-{index:D6}",
-                    Name = $"owner-{index:D6}",
-                    Scope = ".",
-                })
-                .ToList(),
-        },
-    };
+            Version = 1,
+            Name = "Synthetic applicability lookup policy",
+            Contracts = new ArchitectureContractGroups
+            {
+                StrictLayoutConventionApplicability = Enumerable.Range(0, count)
+                    .Select(index => new ArchitectureLayoutConventionApplicabilityContract
+                    {
+                        Id = $"owner-{index:D6}",
+                        Name = $"owner-{index:D6}",
+                        Scope = ".",
+                    })
+                    .ToList(),
+            },
+        };
+    }
 
     private static IReadOnlyList<ArchitectureFinding> CreateApplicabilityFindings(int ownerCount, int findingCount)
     {
@@ -411,29 +435,43 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         return findings;
     }
 
-    private static string ComparisonDigest(ArchitectureBaselineComparisonResult result) => Digest(new
+    private static string ComparisonDigest(ArchitectureBaselineComparisonResult result)
     {
-        result.New,
-        result.Frozen,
-        result.Resolved,
-        result.ConfigurationErrors,
-        result.OutOfScope,
-        result.Ambiguous,
-    });
+        return Digest(new
+        {
+            result.New,
+            result.Frozen,
+            result.Resolved,
+            result.ConfigurationErrors,
+            result.OutOfScope,
+            result.Ambiguous,
+        });
+    }
 
-    private static string MigrationDigest(BaselineMigrateOutcome outcome) => Digest(new
+    private static string MigrationDigest(BaselineMigrateOutcome outcome)
     {
-        outcome.Succeeded,
-        outcome.MatchedCount,
-        outcome.StaleCount,
-        outcome.AmbiguousCount,
-        outcome.Report,
-    });
+        return Digest(new
+        {
+            outcome.Succeeded,
+            outcome.Yaml,
+            outcome.MatchedCount,
+            outcome.StaleCount,
+            outcome.AmbiguousCount,
+            outcome.Report,
+            outcome.ConfigurationViolations,
+            outcome.Error,
+        });
+    }
 
-    private static string Digest<T>(T value) => Convert.ToHexStringLower(
-        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    private static string Digest<T>(T value)
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    }
 
-    private static void WriteRow<T>(T row) => TestContext.Out.WriteLine(JsonSerializer.Serialize(row));
+    private static void WriteRow<T>(T row)
+    {
+        TestContext.Out.WriteLine(JsonSerializer.Serialize(row));
+    }
 
     private static double Median(IEnumerable<double> values)
     {
