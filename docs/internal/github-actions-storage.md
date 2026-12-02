@@ -4,16 +4,16 @@
 
 Verified in the signed-in GitHub Billing UI on 2026-12-02:
 
-- The personal account is on GitHub Free ($0/month). For November 1–30, 2026, the account usage view showed Actions storage at 1,538.95 GB-hours, $0.52 gross and $0 billed. The December 1–31 usage view showed $7.36 gross metered use and $7.36 included usage when inspected; these are account usage-meter values, not an invoice.
+- The personal account is on GitHub Free ($0/month). The November 1–30, 2026 usage view showed 1,538.95 GB-hours of Actions storage at account level ($0.52 gross, $0 billed). With **Group by → Repositories**, `eugenemalaschuk-source/arch-linter-net` showed 1,166.94 GB-hours of Actions storage ($0.39 gross, $0 billed). For December 1–2, the same repository view showed 71.13 GB-hours ($0.02 gross, $0 billed); December is an incomplete period. These are accrued usage-meter values, not invoices.
+- The repository-specific `Actions storage` line item confirms that this repository contributed Actions storage usage. The separate artifact inventory measured 1,471.96 MiB before cleanup and 153.48 MiB after cleanup. The report showed no repository `Packages storage` line item; the account Packages view separately showed no storage or transfer used. Do not equate gross meter values with billed charges or current artifact bytes.
 - The account Packages tab showed 0 GB storage used out of 0.5 GB included and 0 GB transfer used out of 1 GB included. All four profile packages—`ArchLinterNet.Cli`, `ArchLinterNet.Testing`, `ArchLinterNet.Core`, and `ArchLinterNet.CEL`—showed **public** visibility. No visibility change is needed.
-- `gh repo list eugenemalaschuk-source --limit 1000` returned this repository as the only owned repository. That list and the repository artifact API do not establish which repository or organization caused an account-level billing meter value; do not attribute exact charges to this repository without a billing breakdown that identifies it.
 - GitHub account **Budgets and alerts** showed **Included usage alerts: On** when checked. The requested 90% and 100% included-usage email alerts were already enabled; no account setting change was needed.
 
-Compare billing and repository measurements as separate evidence. Account usage meters are account-scoped, while the inventory below measures non-expired artifact bytes for this repository. Deleting current artifacts does not reverse previously accrued usage.
+The billing UI's repository grouping provides repository-level Actions storage attribution; the inventory below measures current non-expired artifact bytes. They are different measurements: GB-hours accrue over the billing period, and deleting current artifacts stops future accrual but does not reverse prior usage.
 
 ### Reproducible manual checks
 
-1. Open **GitHub account Settings → Billing & licensing → Usage**. Select the relevant period, inspect Actions and Packages separately, and record product/SKU, gross usage, included usage, and billed amount. Do not infer repository usage from runner-minute charges or from the artifact API total.
+1. Open **GitHub account Settings → Billing & licensing → Usage**. Select the relevant period, choose **Group by → Repositories**, expand the repository row, and record each product/SKU, gross usage, and billed amount. Inspect Packages separately. Do not infer repository storage usage from runner-minute charges or from the artifact API total.
 
 1. Open the account **Packages** tab and inspect each package's settings page. Confirm the four package identities above each say `This package is currently public`; do not change visibility as part of storage remediation.
 
