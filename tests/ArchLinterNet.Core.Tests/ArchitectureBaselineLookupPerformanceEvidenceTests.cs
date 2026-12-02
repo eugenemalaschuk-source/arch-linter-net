@@ -219,7 +219,7 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             GC.WaitForPendingFinalizers();
             GC.Collect();
             long before = GC.GetAllocatedBytesForCurrentThread();
-            Stopwatch stopwatch = Stopwatch.StartNew();
+            var stopwatch = Stopwatch.StartNew();
             T result = operation();
             stopwatch.Stop();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
