@@ -11,6 +11,29 @@ public static class ArchitectureBaselineComparer
         string mode,
         IReadOnlyCollection<string>? selectedContractIds = null)
     {
+        return CompareCore(policyDocument, baselineDocument, candidates, mode, selectedContractIds, work: null);
+    }
+
+    internal static ArchitectureBaselineComparisonResult CompareWithWork(
+        ArchitectureContractDocument policyDocument,
+        ArchitectureBaselineDocument baselineDocument,
+        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        string mode,
+        ArchitectureBaselineLookupWork work,
+        IReadOnlyCollection<string>? selectedContractIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return CompareCore(policyDocument, baselineDocument, candidates, mode, selectedContractIds, work);
+    }
+
+    private static ArchitectureBaselineComparisonResult CompareCore(
+        ArchitectureContractDocument policyDocument,
+        ArchitectureBaselineDocument baselineDocument,
+        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        string mode,
+        IReadOnlyCollection<string>? selectedContractIds,
+        ArchitectureBaselineLookupWork? work)
+    {
         // Version 3 carries the identical structured finding-identity shape as version 2 (it only
         // adds the separate metric_baselines section) -- ArchitectureBaselineLoadingService validates
         // and merges v3 finding entries as structured exactly like v2 (see ValidateGroupEntries and
@@ -18,6 +41,7 @@ public static class ArchitectureBaselineComparer
         // document by legacy display-pair text instead would collide distinct occurrences, assemblies,
         // or members that only differ in identity fields the comparer would then be ignoring.
         bool useStructuredIdentity = baselineDocument.Version is 2 or 3;
+        var candidateIndex = new ArchitectureBaselineCandidateIndex(candidates, useStructuredIdentity, work);
 
         var newEntries = new List<ArchitectureBaselineComparisonEntry>();
         var frozen = new List<ArchitectureBaselineComparisonEntry>();
@@ -63,9 +87,10 @@ public static class ArchitectureBaselineComparer
                     knownIds,
                     canonicalIds,
                     externalEvidenceIds),
-                candidates,
+                candidateIndex,
                 useStructuredIdentity,
-                new BaselineClassification(outOfScope, configurationErrors, frozen, resolved, ambiguous));
+                new BaselineClassification(outOfScope, configurationErrors, frozen, resolved, ambiguous),
+                work);
 
             if (!groupInScope)
             {
@@ -74,9 +99,10 @@ public static class ArchitectureBaselineComparer
 
             ProcessNewCandidates(
                 new NewCandidateScope(groupName, selectedIds, canonicalIds, externalEvidenceIds, useStructuredIdentity),
-                candidates,
+                candidateIndex,
                 baselineKeys,
-                newEntries);
+                newEntries,
+                work);
         }
 
         return new ArchitectureBaselineComparisonResult(newEntries, frozen, resolved, configurationErrors, outOfScope)
@@ -115,9 +141,10 @@ public static class ArchitectureBaselineComparer
 
     private static HashSet<string> ProcessBaselineEntries(
         BaselineGroupScope scope,
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        ArchitectureBaselineCandidateIndex candidateIndex,
         bool useStructuredIdentity,
-        BaselineClassification classification)
+        BaselineClassification classification,
+        ArchitectureBaselineLookupWork? work)
     {
         var baselineKeys = new HashSet<string>(StringComparer.Ordinal);
 
@@ -133,7 +160,7 @@ public static class ArchitectureBaselineComparer
                 continue;
             }
 
-            ProcessInScopeEntry(scope, entry, candidates, useStructuredIdentity, classification, baselineKeys);
+            ProcessInScopeEntry(scope, entry, candidateIndex, useStructuredIdentity, classification, baselineKeys, work);
         }
 
         return baselineKeys;
@@ -154,10 +181,11 @@ public static class ArchitectureBaselineComparer
     private static void ProcessInScopeEntry(
         BaselineGroupScope scope,
         ArchitectureBaselineContractEntry entry,
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        ArchitectureBaselineCandidateIndex candidateIndex,
         bool useStructuredIdentity,
         BaselineClassification classification,
-        HashSet<string> baselineKeys)
+        HashSet<string> baselineKeys,
+        ArchitectureBaselineLookupWork? work)
     {
         foreach (var ignore in entry.IgnoredViolations)
         {
@@ -177,7 +205,7 @@ public static class ArchitectureBaselineComparer
 
             ClassifyBaselineEntry(
                 scope.GroupName, entry.Id, canonicalContractId, ignore, idKnown,
-                candidates, useStructuredIdentity, classification);
+                candidateIndex, useStructuredIdentity, classification, work);
         }
     }
 
@@ -187,9 +215,10 @@ public static class ArchitectureBaselineComparer
         string canonicalContractId,
         ArchitectureBaselineIgnoredViolation ignore,
         bool idKnown,
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        ArchitectureBaselineCandidateIndex candidateIndex,
         bool useStructuredIdentity,
-        BaselineClassification classification)
+        BaselineClassification classification,
+        ArchitectureBaselineLookupWork? work)
     {
         ArchitectureBaselineComparisonEntry comparisonEntry =
             BuildComparisonEntry(groupName, entryId, ignore, useStructuredIdentity);
@@ -204,9 +233,18 @@ public static class ArchitectureBaselineComparer
         // suppresses exactly the violation it was written for" from "this entry would suppress several
         // distinct violations". The latter is a broadening ratchet, so it is reported for review
         // instead of being silently treated as matched.
-        List<ArchitectureBaselineCandidate> matches = useStructuredIdentity
-            ? MatchCandidatesByIdentity(candidates, groupName, ignore.ToIdentity(canonicalContractId))
-            : MatchCandidatesLegacy(candidates, groupName, canonicalContractId, ignore.SourceType, ignore.ForbiddenReference);
+        if (work is not null)
+        {
+            work.CandidateLookups++;
+        }
+
+        IReadOnlyList<ArchitectureBaselineCandidate> matches = useStructuredIdentity
+            ? candidateIndex.FindStructured(groupName, ignore.ToIdentity(canonicalContractId))
+            : candidateIndex.FindLegacy(groupName, canonicalContractId, ignore.SourceType, ignore.ForbiddenReference);
+        if (work is not null)
+        {
+            work.CandidateMatchesReturned += matches.Count;
+        }
 
         switch (matches.Count)
         {
@@ -242,13 +280,19 @@ public static class ArchitectureBaselineComparer
 
     private static void ProcessNewCandidates(
         NewCandidateScope scope,
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        ArchitectureBaselineCandidateIndex candidateIndex,
         HashSet<string> baselineKeys,
-        List<ArchitectureBaselineComparisonEntry> newEntries)
+        List<ArchitectureBaselineComparisonEntry> newEntries,
+        ArchitectureBaselineLookupWork? work)
     {
         var seenNewKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var candidate in candidates)
+        foreach (ArchitectureBaselineCandidate candidate in candidateIndex.CandidatesForGroup(scope.GroupName))
         {
+            if (work is not null)
+            {
+                work.NewCandidateRowsVisited++;
+            }
+
             if (candidate.ContractGroup != scope.GroupName || candidate.ContractId == null)
             {
                 continue;
@@ -285,7 +329,7 @@ public static class ArchitectureBaselineComparer
         }
     }
 
-    private static ArchitectureViolationIdentity BuildFallbackIdentity(
+    internal static ArchitectureViolationIdentity BuildFallbackIdentity(
         string groupName, string contractId, ArchitectureBaselineCandidate candidate)
     {
         string contractFamily = ArchitectureViolationIdentity.ResolveContractFamily(groupName);
@@ -407,56 +451,6 @@ public static class ArchitectureBaselineComparer
         };
 
         return new HashSet<string>(ids.Where(id => id != null)!, StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static List<ArchitectureBaselineCandidate> MatchCandidatesLegacy(
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
-        string groupName,
-        string contractId,
-        string sourceType,
-        string forbiddenReference)
-    {
-        var matches = new List<ArchitectureBaselineCandidate>();
-
-        foreach (var candidate in candidates)
-        {
-            if (candidate.ContractGroup == groupName
-                && string.Equals(candidate.ContractId, contractId, StringComparison.OrdinalIgnoreCase)
-                && candidate.SourceType == sourceType
-                && candidate.ForbiddenReference == forbiddenReference)
-            {
-                matches.Add(candidate);
-            }
-        }
-
-        return matches;
-    }
-
-    private static List<ArchitectureBaselineCandidate> MatchCandidatesByIdentity(
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
-        string groupName,
-        ArchitectureViolationIdentity targetIdentity)
-    {
-        var matches = new List<ArchitectureBaselineCandidate>();
-
-        foreach (var candidate in candidates)
-        {
-            if (candidate.ContractGroup != groupName || candidate.ContractId == null)
-            {
-                continue;
-            }
-
-            ArchitectureViolationIdentity candidateIdentity = candidate.Identity
-                ?? BuildFallbackIdentity(groupName, candidate.ContractId, candidate);
-
-            if (string.Equals(candidateIdentity.ContractId, targetIdentity.ContractId, StringComparison.OrdinalIgnoreCase)
-                && candidateIdentity with { ContractId = targetIdentity.ContractId } == targetIdentity)
-            {
-                matches.Add(candidate);
-            }
-        }
-
-        return matches;
     }
 
     private static string CanonicalizeContractId(Dictionary<string, string> canonicalIds, string contractId)

@@ -1,0 +1,990 @@
+diff --git a/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.Realistic.cs b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.Realistic.cs
+new file mode 100644
+index 00000000..04552969
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.Realistic.cs
+@@ -0,0 +1,230 @@
++using System.Runtime.InteropServices;
++using ArchLinterNet.Core.Contracts;
++using ArchLinterNet.Core.Contracts.Families;
++using ArchLinterNet.Core.Model;
++using ArchLinterNet.Core.Reporting;
++using ArchLinterNet.Core.Validation;
++using NUnit.Framework;
++
++namespace ArchLinterNet.Core.Tests;
++
++public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
++{
++    [Test]
++    public void RealisticLookupShapes_PreserveMixedAndScopedOutcomes()
++    {
++        Scenario unique = CreateUniqueScenario(version: 3, baselineCount: 512, candidateCount: 1_024, structured: true);
++        ArchitectureBaselineComparisonResult uniqueResult = ArchitectureBaselineComparer.Compare(
++            unique.Policy, unique.Baseline, unique.Candidates, "all");
++
++        Assert.Multiple(() =>
++        {
++            Assert.That(uniqueResult.Frozen, Has.Count.EqualTo(512));
++            Assert.That(uniqueResult.New, Has.Count.EqualTo(512));
++        });
++
++        Scenario mixed = CreateMixedCardinalityScenario(version: 3, structured: true);
++        ArchitectureBaselineComparisonResult mixedResult = ArchitectureBaselineComparer.Compare(
++            mixed.Policy, mixed.Baseline, mixed.Candidates, "all");
++
++        Assert.Multiple(() =>
++        {
++            Assert.That(mixedResult.Resolved, Has.Count.EqualTo(160));
++            Assert.That(mixedResult.Frozen, Has.Count.EqualTo(160));
++            Assert.That(mixedResult.Ambiguous, Has.Count.EqualTo(160));
++        });
++
++        Scenario migration = CreateMixedCardinalityScenario(version: 1, structured: false);
++        ArchitectureBaselineApplicationService migrationService = CreateApplicationService(
++            migration.Baseline,
++            migration.Candidates,
++            useRealGenerator: true);
++        var migrateRequest = new BaselineMigrateRequest
++        {
++            PolicyPath = "synthetic.arch.yml",
++            BaselinePath = "synthetic.baseline.yml",
++            DryRun = true,
++        };
++        BaselineMigrateOutcome migrated = migrationService.Migrate(migrateRequest);
++        BaselineMigrateOutcome legacyReference = MigrateWithLegacyCandidateScans(migration);
++        Assert.That(MigrationDigest(migrated), Is.EqualTo(MigrationDigest(legacyReference)));
++        Assert.Multiple(() =>
++        {
++            Assert.That(migrated.MatchedCount, Is.EqualTo(160));
++            Assert.That(migrated.StaleCount, Is.EqualTo(160));
++            Assert.That(migrated.AmbiguousCount, Is.EqualTo(160));
++            Assert.That(migrated.Succeeded, Is.False);
++            Assert.That(migrated.Yaml, Is.Not.Null.And.Not.Empty);
++        });
++
++        ArchitectureBaselineDocument emptyBaseline = CreateBaselineFromRows(3, Array.Empty<ArchitectureBaselineCandidate>());
++        IReadOnlyList<ArchitectureBaselineCandidate> manyCandidates = CreateUniqueCandidates(1_024, structured: true);
++        ArchitectureBaselineComparisonResult emptyResult = ArchitectureBaselineComparer.Compare(
++            CreatePolicy(), emptyBaseline, manyCandidates, "all");
++        Assert.That(emptyResult.New, Has.Count.EqualTo(1_024));
++
++        ArchitectureBaselineDocument smallBaseline = CreateBaseline(1, 8);
++        ArchitectureBaselineComparisonResult smallResult = ArchitectureBaselineComparer.Compare(
++            CreatePolicy(), smallBaseline, CreateUniqueCandidates(1_024, structured: false), "all");
++        Assert.That(smallResult.Resolved, Has.Count.EqualTo(8));
++
++        ScopedScenario scoped = CreateScopedScenario();
++        ArchitectureBaselineComparisonResult scopedResult = ArchitectureBaselineComparer.Compare(
++            scoped.Policy,
++            scoped.Baseline,
++            scoped.Candidates,
++            "all",
++            scoped.SelectedContractIds);
++
++        Assert.Multiple(() =>
++        {
++            Assert.That(scopedResult.Frozen, Has.Count.EqualTo(256));
++            Assert.That(scopedResult.OutOfScope, Has.Count.EqualTo(512));
++        });
++
++        IReadOnlyList<ArchitectureWaiverLifecycleRecord> waiverRecords = ArchitectureWaiverLifecycleEvaluator.Evaluate(
++            CreateWaiverPolicy(512),
++            "strict",
++            CreateMatchingUnmatchedOccurrences(512),
++            new DateOnly(2026, 12, 1));
++        Assert.That(waiverRecords.Select(record => record.State), Is.All.EqualTo("stale"));
++    }
++
++    [Test]
++    [Explicit("Hardware-sensitive #1128 representative workload timing; five samples per declared shape.")]
++    public void RunBaselineLookupRealisticEffectMatrix()
++    {
++        string sourceRevision = Environment.GetEnvironmentVariable("ARCHLINTER_BASELINE_LOOKUP_SOURCE_REVISION")
++            ?? "not supplied";
++        string environment = $"{RuntimeInformation.FrameworkDescription}; {RuntimeInformation.OSDescription}; "
++            + $"{RuntimeInformation.ProcessArchitecture}; processors={Environment.ProcessorCount}";
++
++        WriteComparisonScenario("unique-identities-b512-f1024", CreateUniqueScenario(3, 512, 1_024, structured: true), "all", null, sourceRevision, environment);
++        WriteMigrationScenario("unique-identities-b512-f1024", CreateUniqueScenario(1, 512, 1_024, structured: false), sourceRevision, environment);
++        WriteComparisonScenario("mixed-cardinality-0-1-n", CreateMixedCardinalityScenario(3, structured: true), "all", null, sourceRevision, environment);
++        WriteMigrationScenario("mixed-cardinality-0-1-n", CreateMixedCardinalityScenario(1, structured: false), sourceRevision, environment);
++
++        IReadOnlyList<ArchitectureBaselineCandidate> manyCandidates = CreateUniqueCandidates(1_024, structured: false);
++        WriteComparisonScenario(
++            "empty-baseline-f1024",
++            new Scenario(CreatePolicy(), CreateBaselineFromRows(3, Array.Empty<ArchitectureBaselineCandidate>()), manyCandidates),
++            "all",
++            null,
++            sourceRevision,
++            environment);
++        WriteMigrationScenario(
++            "empty-baseline-f1024",
++            new Scenario(CreatePolicy(), CreateBaselineFromRows(1, Array.Empty<ArchitectureBaselineCandidate>()), manyCandidates),
++            sourceRevision,
++            environment);
++
++        WriteComparisonScenario(
++            "small-baseline-b8-f1024",
++            new Scenario(CreatePolicy(), CreateBaseline(3, 8), manyCandidates),
++            "all",
++            null,
++            sourceRevision,
++            environment);
++        WriteMigrationScenario(
++            "small-baseline-b8-f1024",
++            new Scenario(CreatePolicy(), CreateBaseline(1, 8), manyCandidates),
++            sourceRevision,
++            environment);
++
++        ScopedScenario scoped = CreateScopedScenario();
++        WriteComparisonScenario(
++            "scoped-groups-strict-audit",
++            new Scenario(scoped.Policy, scoped.Baseline, scoped.Candidates),
++            "all",
++            scoped.SelectedContractIds,
++            sourceRevision,
++            environment);
++        WriteMatchedWaiverScenario(512, sourceRevision, environment);
++    }
++
++    private static void WriteComparisonScenario(
++        string shape,
++        Scenario scenario,
++        string mode,
++        IReadOnlyCollection<string>? selectedContractIds,
++        string sourceRevision,
++        string environment)
++    {
++        ArchitectureBaselineComparisonResult counted = ArchitectureBaselineComparer.Compare(
++            scenario.Policy, scenario.Baseline, scenario.Candidates, mode, selectedContractIds);
++        Measurement[] samples = Measure(
++            () => ArchitectureBaselineComparer.Compare(scenario.Policy, scenario.Baseline, scenario.Candidates, mode, selectedContractIds),
++            ComparisonDigest);
++
++        WriteRow(new
++        {
++            Operation = "compare",
++            Shape = shape,
++            BaselineEntries = scenario.Baseline.Baseline.GetGroup("strict").Sum(entry => entry.IgnoredViolations.Count)
++                + scenario.Baseline.Baseline.GetGroup("audit").Sum(entry => entry.IgnoredViolations.Count),
++            Candidates = scenario.Candidates.Count,
++            CanonicalReportSha256 = ComparisonDigest(counted),
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++        });
++    }
++
++    private static void WriteMigrationScenario(string shape, Scenario scenario, string sourceRevision, string environment)
++    {
++        ArchitectureBaselineApplicationService service = CreateApplicationService(
++            scenario.Baseline,
++            scenario.Candidates,
++            useRealGenerator: true);
++        var request = new BaselineMigrateRequest
++        {
++            PolicyPath = "synthetic.arch.yml",
++            BaselinePath = "synthetic.baseline.yml",
++            DryRun = true,
++        };
++        BaselineMigrateOutcome counted = service.Migrate(request);
++        Measurement[] samples = Measure(() => service.Migrate(request), MigrationDigest);
++
++        WriteRow(new
++        {
++            Operation = "migrate",
++            Shape = shape,
++            BaselineEntries = scenario.Baseline.Baseline.GetGroup("strict").Sum(entry => entry.IgnoredViolations.Count),
++            Candidates = scenario.Candidates.Count,
++            CanonicalOutcomeSha256 = MigrationDigest(counted),
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++        });
++    }
++
++    private static void WriteMatchedWaiverScenario(int count, string sourceRevision, string environment)
++    {
++        ArchitectureContractDocument policy = CreateWaiverPolicy(count);
++        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched = CreateMatchingUnmatchedOccurrences(count);
++        IReadOnlyList<ArchitectureWaiverLifecycleRecord> counted = ArchitectureWaiverLifecycleEvaluator.Evaluate(
++            policy, "strict", unmatched, new DateOnly(2026, 12, 1));
++        Measurement[] samples = Measure(
++            () => ArchitectureWaiverLifecycleEvaluator.Evaluate(policy, "strict", unmatched, new DateOnly(2026, 12, 1)),
++            Digest);
++
++        WriteRow(new
++        {
++            Operation = "waiver-lifecycle",
++            Shape = "matching-occurrences-w512-u512",
++            Waivers = count,
++            UnmatchedOccurrences = count,
++            CanonicalReportSha256 = Digest(counted),
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++        });
++    }
++
++}
+diff --git a/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.RealisticFactory.cs b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.RealisticFactory.cs
+new file mode 100644
+index 00000000..6dfa2034
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.RealisticFactory.cs
+@@ -0,0 +1,273 @@
++using ArchLinterNet.Core.Contracts;
++using ArchLinterNet.Core.Contracts.Families;
++using ArchLinterNet.Core.Model;
++using ArchLinterNet.Core.Reporting;
++using ArchLinterNet.Core.Validation;
++
++namespace ArchLinterNet.Core.Tests;
++
++public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
++{
++    private static Scenario CreateUniqueScenario(int version, int baselineCount, int candidateCount, bool structured)
++    {
++        IReadOnlyList<ArchitectureBaselineCandidate> candidates = CreateUniqueCandidates(candidateCount, structured);
++        ArchitectureBaselineDocument baseline = CreateBaselineFromRows(version, candidates.Take(baselineCount).ToArray());
++        return new Scenario(CreatePolicy(), baseline, candidates);
++    }
++
++    private static Scenario CreateMixedCardinalityScenario(int version, bool structured)
++    {
++        const int bucketCount = 160;
++        const int ambiguousMultiplicity = 4;
++        List<ArchitectureBaselineCandidate> baselineRows = [];
++        List<ArchitectureBaselineCandidate> candidates = [];
++
++        IReadOnlyList<ArchitectureBaselineCandidate> staleRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 1_000);
++        baselineRows.AddRange(staleRows);
++
++        IReadOnlyList<ArchitectureBaselineCandidate> matchedRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 10_000);
++        baselineRows.AddRange(matchedRows);
++        candidates.AddRange(matchedRows);
++
++        IReadOnlyList<ArchitectureBaselineCandidate> ambiguousRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 20_000);
++        baselineRows.AddRange(ambiguousRows);
++        foreach (ArchitectureBaselineCandidate row in ambiguousRows)
++        {
++            for (int copy = 0; copy < ambiguousMultiplicity; copy++)
++            {
++                candidates.Add(row);
++            }
++        }
++
++        return new Scenario(CreatePolicy(), CreateBaselineFromRows(version, baselineRows), candidates);
++    }
++
++    private static IReadOnlyList<ArchitectureBaselineCandidate> CreateUniqueCandidates(
++        int count,
++        bool structured,
++        int occurrenceOffset = 0)
++    {
++        return Enumerable.Range(0, count)
++            .Select(index => new ArchitectureBaselineCandidate(
++                "strict",
++                "synthetic-rule",
++                $"Synthetic.SourceType.{index + occurrenceOffset:D6}",
++                $"Synthetic.Target.{index + occurrenceOffset:D6}",
++                structured ? CreateUniqueIdentity(sourceType: $"Synthetic.SourceType.{index + occurrenceOffset:D6}", targetMember: $"Synthetic.Target.{index + occurrenceOffset:D6}", occurrence: index + occurrenceOffset) : null))
++            .ToArray();
++    }
++
++    private static ArchitectureViolationIdentity CreateUniqueIdentity(string sourceType, string targetMember, int occurrence)
++    {
++        return new ArchitectureViolationIdentity(
++            ArchitectureViolationIdentity.CurrentVersion,
++            "strict",
++            "dependency",
++            "synthetic-rule",
++            null,
++            sourceType,
++            null,
++            null,
++            null,
++            targetMember,
++            occurrence);
++    }
++
++    private static ArchitectureBaselineDocument CreateBaselineFromRows(
++        int version,
++        IReadOnlyList<ArchitectureBaselineCandidate> rows)
++    {
++        List<ArchitectureBaselineContractEntry> groups = [];
++        foreach (IGrouping<string, ArchitectureBaselineCandidate> group in rows.GroupBy(candidate => candidate.ContractGroup, StringComparer.Ordinal))
++        {
++            foreach (IGrouping<string, ArchitectureBaselineCandidate> contract in group.GroupBy(candidate => candidate.ContractId!, StringComparer.Ordinal))
++            {
++                var entry = new ArchitectureBaselineContractEntry { Id = contract.Key };
++                foreach (ArchitectureBaselineCandidate candidate in contract)
++                {
++                    entry.IgnoredViolations.Add(version == 1
++                        ? new ArchitectureBaselineIgnoredViolation
++                        {
++                            SourceType = candidate.SourceType,
++                            ForbiddenReference = candidate.ForbiddenReference,
++                            Reason = "synthetic baseline",
++                        }
++                        : ArchitectureBaselineIgnoredViolation.FromIdentity(
++                            candidate.Identity!, candidate.SourceType, candidate.ForbiddenReference, "synthetic baseline"));
++                }
++
++                groups.Add(entry);
++            }
++        }
++
++        ArchitectureBaselineContractGroups baselineGroups = new();
++        foreach (string groupName in rows.Select(candidate => candidate.ContractGroup).Distinct(StringComparer.Ordinal))
++        {
++            baselineGroups.SetGroup(groupName, groups.Where(entry => rows.Any(candidate => candidate.ContractGroup == groupName && candidate.ContractId == entry.Id)).ToList());
++        }
++
++        return new ArchitectureBaselineDocument { Version = version, Baseline = baselineGroups };
++    }
++
++    private static BaselineMigrateOutcome MigrateWithLegacyCandidateScans(Scenario scenario)
++    {
++        List<BaselineMigrateEntryReport> reports = [];
++        List<ArchitectureBaselineComparisonEntry> migratedEntries = [];
++        int matched = 0;
++        int stale = 0;
++        int ambiguous = 0;
++
++        foreach (string groupName in ArchitectureBaselineContractGroups.GroupNames)
++        {
++            foreach (ArchitectureBaselineContractEntry entry in scenario.Baseline.Baseline.GetGroup(groupName))
++            {
++                foreach (ArchitectureBaselineIgnoredViolation ignore in entry.IgnoredViolations)
++                {
++                    ArchitectureBaselineCandidate[] matches = scenario.Candidates
++                        .Where(candidate => candidate.ContractGroup == groupName
++                            && string.Equals(candidate.ContractId, entry.Id, StringComparison.OrdinalIgnoreCase)
++                            && string.Equals(candidate.SourceType, ignore.SourceType, StringComparison.Ordinal)
++                            && string.Equals(candidate.ForbiddenReference, ignore.ForbiddenReference, StringComparison.Ordinal))
++                        .ToArray();
++                    if (matches.Length == 1)
++                    {
++                        ArchitectureBaselineCandidate candidate = matches[0];
++                        matched++;
++                        migratedEntries.Add(new ArchitectureBaselineComparisonEntry(
++                            groupName, entry.Id, candidate.SourceType, candidate.ForbiddenReference, ignore.Reason, candidate.Identity)
++                        {
++                            Issue = ignore.Issue,
++                        });
++                        reports.Add(new BaselineMigrateEntryReport(
++                            groupName, entry.Id, ignore.SourceType, ignore.ForbiddenReference, "matched", 1)
++                        {
++                            Identity = candidate.Identity,
++                        });
++                    }
++                    else if (matches.Length == 0)
++                    {
++                        stale++;
++                        reports.Add(new BaselineMigrateEntryReport(
++                            groupName, entry.Id, ignore.SourceType, ignore.ForbiddenReference, "stale", 0));
++                    }
++                    else
++                    {
++                        ambiguous++;
++                        reports.Add(new BaselineMigrateEntryReport(
++                            groupName, entry.Id, ignore.SourceType, ignore.ForbiddenReference, "ambiguous", matches.Length));
++                    }
++                }
++            }
++        }
++
++        ArchitectureBaselineGenerator generator = new();
++        ArchitectureBaselineDocument document = generator.BuildFromEntries(
++            migratedEntries, ArchitectureViolationIdentity.CurrentVersion);
++        return new BaselineMigrateOutcome(
++            ambiguous == 0,
++            generator.Serialize(document),
++            matched,
++            stale,
++            ambiguous,
++            reports,
++            Array.Empty<ArchitectureViolation>());
++    }
++
++    private static ScopedScenario CreateScopedScenario()
++    {
++        string[] strictIds = ["strict-rule-0", "strict-rule-1", "strict-rule-2"];
++        string[] auditIds = ["audit-rule-0", "audit-rule-1", "audit-rule-2"];
++        ArchitectureContractDocument policy = new()
++        {
++            Version = 1,
++            Contracts = new ArchitectureContractGroups
++            {
++                Strict = strictIds.Select(id => new ArchitectureDependencyContract { Id = id, Name = id, Source = "Synthetic.Source" }).ToList(),
++                Audit = auditIds.Select(id => new ArchitectureDependencyContract { Id = id, Name = id, Source = "Synthetic.Source" }).ToList(),
++            },
++        };
++
++        List<ArchitectureBaselineCandidate> candidates = [];
++        List<ArchitectureBaselineContractEntry> strictEntries = [];
++        List<ArchitectureBaselineContractEntry> auditEntries = [];
++        AddGroup("strict", strictIds, strictEntries, candidates);
++        AddGroup("audit", auditIds, auditEntries, candidates);
++        ArchitectureBaselineDocument baseline = new()
++        {
++            Version = 3,
++            Baseline = new ArchitectureBaselineContractGroups { Strict = strictEntries, Audit = auditEntries },
++        };
++        return new ScopedScenario(policy, baseline, candidates, ["strict-rule-0", "audit-rule-2"]);
++
++        static void AddGroup(
++            string groupName,
++            IReadOnlyList<string> contractIds,
++            List<ArchitectureBaselineContractEntry> entries,
++            List<ArchitectureBaselineCandidate> allCandidates)
++        {
++            foreach (string contractId in contractIds)
++            {
++                var entry = new ArchitectureBaselineContractEntry { Id = contractId };
++                for (int index = 0; index < 128; index++)
++                {
++                    string source = $"Synthetic.{groupName}.{contractId}.Source.{index:D3}";
++                    string target = $"Synthetic.{groupName}.{contractId}.Target.{index:D3}";
++                    ArchitectureViolationIdentity identity = CreateScopedIdentity(groupName, contractId, source, target, index);
++                    allCandidates.Add(new ArchitectureBaselineCandidate(groupName, contractId, source, target, identity));
++                    entry.IgnoredViolations.Add(ArchitectureBaselineIgnoredViolation.FromIdentity(
++                        identity, source, target, "synthetic baseline"));
++                }
++
++                entries.Add(entry);
++            }
++        }
++    }
++
++    private static ArchitectureViolationIdentity CreateScopedIdentity(
++        string groupName,
++        string contractId,
++        string sourceType,
++        string forbiddenReference,
++        int occurrence)
++    {
++        return new ArchitectureViolationIdentity(
++            ArchitectureViolationIdentity.CurrentVersion,
++            groupName,
++            "dependency",
++            contractId,
++            null,
++            sourceType,
++            null,
++            null,
++            null,
++            forbiddenReference,
++            occurrence);
++    }
++
++    private static IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> CreateMatchingUnmatchedOccurrences(int count)
++    {
++        return Enumerable.Range(0, count)
++            .Select(index => new ArchitectureUnmatchedIgnoredViolation(
++                $"waiver-contract-{index:D6}",
++                $"waiver-contract-{index:D6}",
++                0,
++                "Synthetic.SourceType",
++                "Synthetic.Target",
++                "synthetic")
++            {
++                ContractGroup = "strict",
++            })
++            .ToArray();
++    }
++
++    private sealed record Scenario(
++        ArchitectureContractDocument Policy,
++        ArchitectureBaselineDocument Baseline,
++        IReadOnlyList<ArchitectureBaselineCandidate> Candidates);
++
++    private sealed record ScopedScenario(
++        ArchitectureContractDocument Policy,
++        ArchitectureBaselineDocument Baseline,
++        IReadOnlyList<ArchitectureBaselineCandidate> Candidates,
++        IReadOnlyCollection<string> SelectedContractIds);
++}
+diff --git a/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.cs b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.cs
+new file mode 100644
+index 00000000..60996fcb
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/ArchitectureBaselineLookupPerformanceEvidenceTests.cs
+@@ -0,0 +1,469 @@
++using System.Diagnostics;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++using System.Text.Json;
++using ArchLinterNet.Core.Contracts;
++using ArchLinterNet.Core.Contracts.Abstractions;
++using ArchLinterNet.Core.Contracts.Families;
++using ArchLinterNet.Core.Model;
++using ArchLinterNet.Core.Reporting;
++using ArchLinterNet.Core.Validation;
++using NUnit.Framework;
++using ArchitectureContractGroups = ArchLinterNet.Core.Contracts.Families.ArchitectureContractGroups;
++
++namespace ArchLinterNet.Core.Tests;
++
++[TestFixture]
++[Category("Benchmark")]
++public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
++{
++    private const int SampleCount = 5;
++
++    [Test]
++    [Explicit("Hardware-sensitive #1128 benchmark; run manually before and after the indexed lookups.")]
++    public void RunBaselineLookupEffectMatrix()
++    {
++        string environment = $"{RuntimeInformation.FrameworkDescription}; {RuntimeInformation.OSDescription}; "
++            + $"{RuntimeInformation.ProcessArchitecture}; processors={Environment.ProcessorCount}";
++        string sourceRevision = Environment.GetEnvironmentVariable("ARCHLINTER_BASELINE_LOOKUP_SOURCE_REVISION")
++            ?? "not supplied";
++
++        foreach (int baselineCount in new[] { 32, 128, 512 })
++        {
++            WriteComparison("B", baselineCount, 128, sourceRevision, environment);
++            WriteMigration("B", baselineCount, 128, sourceRevision, environment);
++        }
++
++        foreach (int candidateCount in new[] { 64, 256, 1_024 })
++        {
++            WriteComparison("F", 16, candidateCount, sourceRevision, environment);
++            WriteMigration("F", 16, candidateCount, sourceRevision, environment);
++        }
++
++        foreach (int waiverCount in new[] { 32, 128, 512 })
++        {
++            WriteWaivers("W", waiverCount, 128, sourceRevision, environment);
++        }
++
++        foreach (int unmatchedCount in new[] { 64, 256, 1_024 })
++        {
++            WriteWaivers("U", 16, unmatchedCount, sourceRevision, environment);
++        }
++
++        foreach (int ownerCount in new[] { 32, 128, 512 })
++        {
++            WriteApplicability("C", ownerCount, 128, sourceRevision, environment);
++        }
++
++        foreach (int findingCount in new[] { 64, 256, 1_024 })
++        {
++            WriteApplicability("F", 16, findingCount, sourceRevision, environment);
++        }
++    }
++
++    private static void WriteComparison(
++        string variedDimension, int baselineCount, int candidateCount, string sourceRevision, string environment)
++    {
++        ArchitectureContractDocument policy = CreatePolicy();
++        ArchitectureBaselineDocument baseline = CreateBaseline(3, baselineCount);
++        IReadOnlyList<ArchitectureBaselineCandidate> candidates = CreateCandidates(candidateCount, structured: true);
++        ArchitectureBaselineComparisonResult counted = ArchitectureBaselineComparer.Compare(policy, baseline, candidates, "all");
++        string digest = ComparisonDigest(counted);
++        Measurement[] samples = Measure(
++            () => ArchitectureBaselineComparer.Compare(policy, baseline, candidates, "all"),
++            ComparisonDigest);
++
++        WriteRow(new
++        {
++            Operation = "compare-v3",
++            VariedDimension = variedDimension,
++            BaselineEntries = baselineCount,
++            Candidates = candidateCount,
++            CanonicalReportSha256 = digest,
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++            PhaseShare = "not measured: no isolated baseline-compare phase is exposed",
++            RetainedMemory = "not measured",
++            PeakProcessMemory = "not measured",
++        });
++    }
++
++    private static void WriteMigration(
++        string variedDimension, int baselineCount, int candidateCount, string sourceRevision, string environment)
++    {
++        ArchitectureBaselineDocument baseline = CreateBaseline(1, baselineCount);
++        IReadOnlyList<ArchitectureBaselineCandidate> candidates = CreateCandidates(candidateCount, structured: false);
++        ArchitectureBaselineApplicationService service = CreateApplicationService(baseline, candidates);
++        var request = new BaselineMigrateRequest
++        {
++            PolicyPath = "synthetic.arch.yml",
++            BaselinePath = "synthetic.baseline.yml",
++            DryRun = true,
++        };
++        BaselineMigrateOutcome counted = service.Migrate(request);
++        string digest = MigrationDigest(counted);
++        Measurement[] samples = Measure(() => service.Migrate(request), MigrationDigest);
++
++        WriteRow(new
++        {
++            Operation = "migrate-v1",
++            VariedDimension = variedDimension,
++            BaselineEntries = baselineCount,
++            Candidates = candidateCount,
++            CanonicalReportSha256 = digest,
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++            PhaseShare = "not measured: no isolated baseline-migrate phase is exposed",
++            RetainedMemory = "not measured",
++            PeakProcessMemory = "not measured",
++        });
++    }
++
++    private static void WriteWaivers(
++        string variedDimension, int waiverCount, int unmatchedCount, string sourceRevision, string environment)
++    {
++        ArchitectureContractDocument policy = CreateWaiverPolicy(waiverCount);
++        IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> unmatched = CreateUnmatched(unmatchedCount);
++        IReadOnlyList<ArchitectureWaiverLifecycleRecord> counted = ArchitectureWaiverLifecycleEvaluator.Evaluate(
++            policy, "strict", unmatched, new DateOnly(2026, 12, 1));
++        string digest = Digest(counted);
++        Measurement[] samples = Measure(
++            () => ArchitectureWaiverLifecycleEvaluator.Evaluate(policy, "strict", unmatched, new DateOnly(2026, 12, 1)),
++            Digest);
++
++        WriteRow(new
++        {
++            Operation = "waiver-lifecycle",
++            VariedDimension = variedDimension,
++            Waivers = waiverCount,
++            UnmatchedOccurrences = unmatchedCount,
++            CanonicalReportSha256 = digest,
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++            PhaseShare = "not measured: no isolated waiver-lifecycle phase is exposed",
++            RetainedMemory = "not measured",
++            PeakProcessMemory = "not measured",
++        });
++    }
++
++    private static void WriteApplicability(
++        string variedDimension, int ownerCount, int findingCount, string sourceRevision, string environment)
++    {
++        ArchitectureContractDocument policy = CreateApplicabilityPolicy(ownerCount);
++        IReadOnlyList<ArchitectureFinding> findings = CreateApplicabilityFindings(ownerCount, findingCount);
++        IReadOnlyList<ArchitectureBaselineCandidate> counted = ArchitectureApplicabilityBaselineCandidateProjector.Project(
++            policy, "strict", findings);
++        string digest = Digest(counted);
++        Measurement[] samples = Measure(
++            () => ArchitectureApplicabilityBaselineCandidateProjector.Project(policy, "strict", findings),
++            Digest);
++
++        WriteRow(new
++        {
++            Operation = "applicability-projection",
++            VariedDimension = variedDimension,
++            OwnerDescriptors = ownerCount,
++            Findings = findingCount,
++            CanonicalReportSha256 = digest,
++            Samples = samples,
++            MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),
++            MedianAllocatedBytes = Median(samples.Select(sample => sample.AllocatedBytes)),
++            SourceRevision = sourceRevision,
++            Environment = environment,
++            PhaseShare = "not measured: no isolated applicability-projection phase is exposed",
++            RetainedMemory = "not measured",
++            PeakProcessMemory = "not measured",
++        });
++    }
++
++    private static Measurement[] Measure<T>(Func<T> operation, Func<T, string> digest)
++    {
++        _ = digest(operation());
++        var samples = new Measurement[SampleCount];
++        for (int index = 0; index < samples.Length; index++)
++        {
++            GC.Collect();
++            GC.WaitForPendingFinalizers();
++            GC.Collect();
++            long before = GC.GetAllocatedBytesForCurrentThread();
++            var stopwatch = Stopwatch.StartNew();
++            T result = operation();
++            stopwatch.Stop();
++            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
++            samples[index] = new Measurement(stopwatch.Elapsed.TotalMilliseconds, allocated, digest(result));
++        }
++
++        Assert.That(samples.Select(sample => sample.Digest).Distinct().Count(), Is.EqualTo(1),
++            "Canonical output changed across repeated samples.");
++        return samples;
++    }
++
++    private static ArchitectureContractDocument CreatePolicy()
++    {
++        return new ArchitectureContractDocument
++        {
++            Version = 1,
++            Name = "Synthetic baseline lookup policy",
++            Contracts = new ArchitectureContractGroups
++            {
++                Strict = [new ArchitectureDependencyContract { Id = "synthetic-rule", Name = "synthetic-rule", Source = "Synthetic.Source" }],
++            },
++        };
++    }
++
++    private static ArchitectureBaselineDocument CreateBaseline(int version, int count)
++    {
++        ArchitectureBaselineIgnoredViolation ignore = CreateIgnore(version);
++        return new ArchitectureBaselineDocument
++        {
++            Version = version,
++            Baseline = new ArchitectureBaselineContractGroups
++            {
++                Strict = [new ArchitectureBaselineContractEntry
++                {
++                    Id = "synthetic-rule",
++                    IgnoredViolations = Enumerable.Range(0, count)
++                        .Select(_ => CloneIgnore(ignore))
++                        .ToList(),
++                }],
++            },
++        };
++    }
++
++    private static ArchitectureBaselineIgnoredViolation CreateIgnore(int version)
++    {
++        const string SourceType = "Synthetic.SourceType";
++        const string ForbiddenReference = "Synthetic.Target";
++        if (version == 1)
++        {
++            return new ArchitectureBaselineIgnoredViolation
++            {
++                SourceType = SourceType,
++                ForbiddenReference = ForbiddenReference,
++                Reason = "synthetic baseline",
++            };
++        }
++
++        ArchitectureViolationIdentity identity = CreateIdentity();
++        return ArchitectureBaselineIgnoredViolation.FromIdentity(
++            identity, SourceType, ForbiddenReference, "synthetic baseline");
++    }
++
++    private static ArchitectureBaselineIgnoredViolation CloneIgnore(ArchitectureBaselineIgnoredViolation source)
++    {
++        return new ArchitectureBaselineIgnoredViolation
++        {
++            SourceType = source.SourceType,
++            ForbiddenReference = source.ForbiddenReference,
++            Reason = source.Reason,
++            IdentityVersion = source.IdentityVersion,
++            ContractFamily = source.ContractFamily,
++            Kind = source.Kind,
++            SourceAssembly = source.SourceAssembly,
++            SourceMember = source.SourceMember,
++            TargetAssembly = source.TargetAssembly,
++            TargetType = source.TargetType,
++            TargetMember = source.TargetMember,
++            Occurrence = source.Occurrence,
++            Configuration = source.Configuration,
++        };
++    }
++
++    private static IReadOnlyList<ArchitectureBaselineCandidate> CreateCandidates(int count, bool structured)
++    {
++        ArchitectureViolationIdentity identity = CreateIdentity();
++        return Enumerable.Range(0, count)
++            .Select(_ => new ArchitectureBaselineCandidate(
++                "strict", "synthetic-rule", "Synthetic.SourceType", "Synthetic.Target", structured ? identity : null))
++            .ToArray();
++    }
++
++    private static ArchitectureViolationIdentity CreateIdentity(int occurrence = 0)
++    {
++        return new ArchitectureViolationIdentity(
++            ArchitectureViolationIdentity.CurrentVersion,
++            "strict",
++            "dependency",
++            "synthetic-rule",
++            null,
++            "Synthetic.SourceType",
++            null,
++            null,
++            null,
++            "Synthetic.Target",
++            occurrence);
++    }
++
++    private static ArchitectureBaselineApplicationService CreateApplicationService(
++        ArchitectureBaselineDocument baseline,
++        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
++        bool useRealGenerator = false)
++    {
++        ArchitectureContractDocument policy = CreatePolicy();
++        IArchitectureBaselineGenerator generator = useRealGenerator
++            ? new ArchitectureBaselineGenerator()
++            : new FakeBaselineGenerator();
++        var runner = new FakeContractRunner(ArchitectureBaselineApplicationServiceHelper.CreateEmptySession(policy))
++        {
++            BaselineCandidates = candidates,
++        };
++        var setup = new FakeRunnerSetupService { DocumentToReturn = policy, RunnerToReturn = runner };
++        return new ArchitectureBaselineApplicationService(
++            setup,
++            new FakeContractHandlerRegistry(),
++            new FakeContractExecutor(),
++            generator,
++            new FakeBaselineLoadingService { DocumentToReturn = baseline });
++    }
++
++    private static ArchitectureContractDocument CreateWaiverPolicy(int count)
++    {
++        return new ArchitectureContractDocument
++        {
++            Version = 2,
++            Name = "Synthetic waiver lookup policy",
++            Contracts = new ArchitectureContractGroups
++            {
++                Strict = Enumerable.Range(0, count)
++                    .Select(index => new ArchitectureDependencyContract
++                    {
++                        Id = $"waiver-contract-{index:D6}",
++                        Name = $"waiver-contract-{index:D6}",
++                        Source = "Synthetic.Source",
++                        IgnoredViolations = [new ArchitectureIgnoredViolation
++                        {
++                            WaiverId = $"ARCH-IGN-{index:D6}",
++                            SourceType = "Synthetic.SourceType",
++                            ForbiddenReference = "Synthetic.Target",
++                            Reason = "synthetic waiver",
++                        }],
++                    })
++                    .ToList(),
++            },
++        };
++    }
++
++    private static IReadOnlyList<ArchitectureUnmatchedIgnoredViolation> CreateUnmatched(int count)
++    {
++        return Enumerable.Range(0, count)
++            .Select(index => new ArchitectureUnmatchedIgnoredViolation(
++                $"unmatched-contract-{index:D6}",
++                $"unmatched-{index:D6}",
++                index,
++                "Synthetic.SourceType",
++                "Synthetic.Target",
++                "synthetic")
++            {
++                ContractGroup = "strict",
++            })
++            .ToArray();
++    }
++
++    private static ArchitectureContractDocument CreateApplicabilityPolicy(int count)
++    {
++        return new ArchitectureContractDocument
++        {
++            Version = 1,
++            Name = "Synthetic applicability lookup policy",
++            Contracts = new ArchitectureContractGroups
++            {
++                StrictLayoutConventionApplicability = Enumerable.Range(0, count)
++                    .Select(index => new ArchitectureLayoutConventionApplicabilityContract
++                    {
++                        Id = $"owner-{index:D6}",
++                        Name = $"owner-{index:D6}",
++                        Scope = ".",
++                    })
++                    .ToList(),
++            },
++        };
++    }
++
++    private static IReadOnlyList<ArchitectureFinding> CreateApplicabilityFindings(int ownerCount, int findingCount)
++    {
++        string ownerId = $"owner-{ownerCount - 1:D6}";
++        var findings = new ArchitectureFinding[findingCount];
++        for (int index = 0; index < findings.Length; index++)
++        {
++            string controlIdentity = $"synthetic-control-{index:D6}";
++            var provenance = new ArchitectureApplicabilityProvenance(
++                "layout_convention_applicability", controlIdentity, ownerId);
++            var reason = new ArchitectureApplicabilityReason(
++                ArchitectureApplicabilityReasonCodes.MissingRequiredInput, provenance);
++            var diagnostic = new ArchitectureApplicabilityDiagnostic(
++                ownerId,
++                ownerId,
++                controlIdentity,
++                "layout_convention_applicability",
++                ArchitectureApplicabilityMembership.Required,
++                ArchitectureApplicabilityRecordState.Unassessable,
++                ArchitectureApplicabilityRecordState.Unassessable,
++                reason,
++                provenance);
++            findings[index] = ArchitectureFindingMapper.FromApplicabilityDiagnostic(diagnostic, "strict");
++        }
++
++        return findings;
++    }
++
++    private static string ComparisonDigest(ArchitectureBaselineComparisonResult result)
++    {
++        return Digest(new
++        {
++            result.New,
++            result.Frozen,
++            result.Resolved,
++            result.ConfigurationErrors,
++            result.OutOfScope,
++            result.Ambiguous,
++        });
++    }
++
++    private static string MigrationDigest(BaselineMigrateOutcome outcome)
++    {
++        return Digest(new
++        {
++            outcome.Succeeded,
++            outcome.Yaml,
++            outcome.MatchedCount,
++            outcome.StaleCount,
++            outcome.AmbiguousCount,
++            outcome.Report,
++            outcome.ConfigurationViolations,
++            outcome.Error,
++        });
++    }
++
++    private static string Digest<T>(T value)
++    {
++        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
++    }
++
++    private static void WriteRow<T>(T row)
++    {
++        TestContext.Out.WriteLine(JsonSerializer.Serialize(row));
++    }
++
++    private static double Median(IEnumerable<double> values)
++    {
++        double[] sorted = values.Order().ToArray();
++        return sorted[sorted.Length / 2];
++    }
++
++    private static long Median(IEnumerable<long> values)
++    {
++        long[] sorted = values.Order().ToArray();
++        return sorted[sorted.Length / 2];
++    }
++
++    private sealed record Measurement(double Milliseconds, long AllocatedBytes, string Digest);
++}

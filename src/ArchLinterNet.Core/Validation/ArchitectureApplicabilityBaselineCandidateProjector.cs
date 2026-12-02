@@ -27,7 +27,8 @@ internal static class ArchitectureApplicabilityBaselineCandidateProjector
     internal static IReadOnlyList<ArchitectureBaselineCandidate> Project(
         ArchitectureContractDocument document,
         string mode,
-        IReadOnlyList<ArchitectureFinding> findings)
+        IReadOnlyList<ArchitectureFinding> findings,
+        ArchitectureBaselineLookupWork? work = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(mode);
@@ -45,6 +46,28 @@ internal static class ArchitectureApplicabilityBaselineCandidateProjector
             .ThenBy(descriptor => descriptor.Id, StringComparer.OrdinalIgnoreCase)
             .ThenBy(descriptor => descriptor.Name, StringComparer.Ordinal)
             .ToArray();
+        if (findings.Count == 0)
+        {
+            return Array.Empty<ArchitectureBaselineCandidate>();
+        }
+
+        Dictionary<string, Dictionary<string, ArchitectureContractDescriptor>> owners =
+            new(StringComparer.Ordinal);
+        foreach (ArchitectureContractDescriptor descriptor in descriptors)
+        {
+            if (work is not null)
+            {
+                work.OwnerDescriptorsIndexed++;
+            }
+
+            if (!owners.TryGetValue(descriptor.Family, out Dictionary<string, ArchitectureContractDescriptor>? familyOwners))
+            {
+                familyOwners = new Dictionary<string, ArchitectureContractDescriptor>(StringComparer.OrdinalIgnoreCase);
+                owners.Add(descriptor.Family, familyOwners);
+            }
+
+            familyOwners.TryAdd(descriptor.Id!, descriptor);
+        }
 
         var projected = new List<ArchitectureBaselineCandidate>();
         var seenIdentities = new HashSet<string>(StringComparer.Ordinal);
@@ -66,9 +89,15 @@ internal static class ArchitectureApplicabilityBaselineCandidateProjector
                 continue;
             }
 
-            ArchitectureContractDescriptor? owner = descriptors.FirstOrDefault(descriptor =>
-                string.Equals(descriptor.Family, identity.ContractFamily, StringComparison.Ordinal)
-                && string.Equals(descriptor.Id, contractId, StringComparison.OrdinalIgnoreCase));
+            if (work is not null)
+            {
+                work.OwnerLookups++;
+            }
+
+            ArchitectureContractDescriptor? owner = owners.TryGetValue(identity.ContractFamily, out Dictionary<string, ArchitectureContractDescriptor>? familyOwners)
+                && familyOwners.TryGetValue(contractId, out ArchitectureContractDescriptor? indexedOwner)
+                ? indexedOwner
+                : null;
             if (owner is null)
             {
                 // Generic/unknown applicability families remain output-only until a normal,

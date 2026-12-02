@@ -1,0 +1,460 @@
+{
+  "Metadata": {
+    "SchemaVersion": 1,
+    "Issue": 1128,
+    "PullRequest": 1182,
+    "CapturedAtUtc": "2026-12-02T18:31:16.3055453Z",
+    "SampleCount": 5,
+    "TestCommand": "dotnet test tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj --no-build --no-restore -c Release --filter 'FullyQualifiedName~RunBaselineLookupEffectMatrix|FullyQualifiedName~RunBaselineLookupRealisticEffectMatrix' --logger 'console;verbosity=detailed' -- NUnit.ExplicitTests=true",
+    "TestResult": "Passed (2 explicit matrix tests)",
+    "BaselineRevision": "3360a3ef1d6c327f7110c467cd41357b1f0ed94c",
+    "AfterRevision": "8b69845e",
+    "MeasurementPatch": {
+      "Path": "before-measurement.patch",
+      "Sha256": "8738717dd6e48b70ca110c1f17994155d035c212396db4dfd1a080c55aaf09be",
+      "ApplyCommand": "git apply before-measurement.patch",
+      "RestoreCommand": "dotnet restore tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj"
+    },
+    "BuildCommand": "dotnet build tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj --no-restore -c Release"
+  },
+  "Dataset": "indexed-realistic",
+  "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6",
+  "SourceRevision": "8b69845e",
+  "Rows": [
+    {
+      "Operation": "compare",
+      "Shape": "unique-identities-b512-f1024",
+      "BaselineEntries": 512,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 512,
+        "CandidateMatchesReturned": 512,
+        "NewCandidateRowsVisited": 1024
+      },
+      "CanonicalReportSha256": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7",
+      "Samples": [
+        {
+          "Milliseconds": 2.9063,
+          "AllocatedBytes": 4284136,
+          "Digest": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7"
+        },
+        {
+          "Milliseconds": 2.2094,
+          "AllocatedBytes": 4284136,
+          "Digest": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7"
+        },
+        {
+          "Milliseconds": 2.4705,
+          "AllocatedBytes": 4284136,
+          "Digest": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7"
+        },
+        {
+          "Milliseconds": 10.3659,
+          "AllocatedBytes": 4284136,
+          "Digest": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7"
+        },
+        {
+          "Milliseconds": 2.0338,
+          "AllocatedBytes": 4284136,
+          "Digest": "3ffb6d4a55f309dc91b025742e34f56d6c176d2f9994250b51440088ee0533c7"
+        }
+      ],
+      "MedianMilliseconds": 2.4705,
+      "MedianAllocatedBytes": 4284136,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "migrate",
+      "Shape": "unique-identities-b512-f1024",
+      "BaselineEntries": 512,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 512,
+        "CandidateMatchesReturned": 512
+      },
+      "CanonicalOutcomeSha256": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e",
+      "Samples": [
+        {
+          "Milliseconds": 126.8496,
+          "AllocatedBytes": 8242696,
+          "Digest": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e"
+        },
+        {
+          "Milliseconds": 98.7096,
+          "AllocatedBytes": 8242608,
+          "Digest": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e"
+        },
+        {
+          "Milliseconds": 97.4933,
+          "AllocatedBytes": 8242792,
+          "Digest": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e"
+        },
+        {
+          "Milliseconds": 116.8364,
+          "AllocatedBytes": 8242608,
+          "Digest": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e"
+        },
+        {
+          "Milliseconds": 140.4056,
+          "AllocatedBytes": 8242608,
+          "Digest": "a54c1814f22c35f0fb358c4ec57beb20dda556cd8fac0d6976db33623b103e7e"
+        }
+      ],
+      "MedianMilliseconds": 116.8364,
+      "MedianAllocatedBytes": 8242608,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "compare",
+      "Shape": "mixed-cardinality-0-1-n",
+      "BaselineEntries": 480,
+      "Candidates": 800,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 800,
+        "CandidateLookups": 480,
+        "CandidateMatchesReturned": 800,
+        "NewCandidateRowsVisited": 800
+      },
+      "CanonicalReportSha256": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c",
+      "Samples": [
+        {
+          "Milliseconds": 1.1123,
+          "AllocatedBytes": 3362008,
+          "Digest": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c"
+        },
+        {
+          "Milliseconds": 1.0837,
+          "AllocatedBytes": 3362008,
+          "Digest": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c"
+        },
+        {
+          "Milliseconds": 1.3115,
+          "AllocatedBytes": 3362008,
+          "Digest": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c"
+        },
+        {
+          "Milliseconds": 1.2298,
+          "AllocatedBytes": 3362008,
+          "Digest": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c"
+        },
+        {
+          "Milliseconds": 1.0883,
+          "AllocatedBytes": 3362008,
+          "Digest": "4d25b6bb5a55ad0bb8130d6be90f37384d9815703570198b3a3b9a6b0296978c"
+        }
+      ],
+      "MedianMilliseconds": 1.1123,
+      "MedianAllocatedBytes": 3362008,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "migrate",
+      "Shape": "mixed-cardinality-0-1-n",
+      "BaselineEntries": 480,
+      "Candidates": 800,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 800,
+        "CandidateLookups": 480,
+        "CandidateMatchesReturned": 800
+      },
+      "CanonicalOutcomeSha256": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68",
+      "Samples": [
+        {
+          "Milliseconds": 35.2205,
+          "AllocatedBytes": 3139672,
+          "Digest": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68"
+        },
+        {
+          "Milliseconds": 36.1369,
+          "AllocatedBytes": 3139584,
+          "Digest": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68"
+        },
+        {
+          "Milliseconds": 35.3366,
+          "AllocatedBytes": 3139768,
+          "Digest": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68"
+        },
+        {
+          "Milliseconds": 36.2318,
+          "AllocatedBytes": 3139584,
+          "Digest": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68"
+        },
+        {
+          "Milliseconds": 35.4062,
+          "AllocatedBytes": 3139584,
+          "Digest": "b31d3134c7f12a622516aa59b98ef6e82c7915ae2e8ed03c9d3616d6af95ef68"
+        }
+      ],
+      "MedianMilliseconds": 35.4062,
+      "MedianAllocatedBytes": 3139584,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "compare",
+      "Shape": "empty-baseline-f1024",
+      "BaselineEntries": 0,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 0,
+        "CandidateMatchesReturned": 0,
+        "NewCandidateRowsVisited": 1024
+      },
+      "CanonicalReportSha256": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084",
+      "Samples": [
+        {
+          "Milliseconds": 1.1208,
+          "AllocatedBytes": 3076160,
+          "Digest": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084"
+        },
+        {
+          "Milliseconds": 1.057,
+          "AllocatedBytes": 3076160,
+          "Digest": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084"
+        },
+        {
+          "Milliseconds": 1.056,
+          "AllocatedBytes": 3076160,
+          "Digest": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084"
+        },
+        {
+          "Milliseconds": 1.0637,
+          "AllocatedBytes": 3076160,
+          "Digest": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084"
+        },
+        {
+          "Milliseconds": 1.0783,
+          "AllocatedBytes": 3076160,
+          "Digest": "5e9e0b40cb39b654da51e90105f7996d1afcb71a347c7343549e6ee262ed9084"
+        }
+      ],
+      "MedianMilliseconds": 1.0637,
+      "MedianAllocatedBytes": 3076160,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "migrate",
+      "Shape": "empty-baseline-f1024",
+      "BaselineEntries": 0,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 0,
+        "CandidateMatchesReturned": 0
+      },
+      "CanonicalOutcomeSha256": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771",
+      "Samples": [
+        {
+          "Milliseconds": 7.6019,
+          "AllocatedBytes": 973632,
+          "Digest": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771"
+        },
+        {
+          "Milliseconds": 7.8541,
+          "AllocatedBytes": 973544,
+          "Digest": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771"
+        },
+        {
+          "Milliseconds": 7.839,
+          "AllocatedBytes": 973728,
+          "Digest": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771"
+        },
+        {
+          "Milliseconds": 8.1199,
+          "AllocatedBytes": 973544,
+          "Digest": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771"
+        },
+        {
+          "Milliseconds": 7.8685,
+          "AllocatedBytes": 973544,
+          "Digest": "1b9963bda28af16f65aa7b1534271d2dc8074a515b8dfeec5107e6769cff0771"
+        }
+      ],
+      "MedianMilliseconds": 7.8541,
+      "MedianAllocatedBytes": 973544,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "compare",
+      "Shape": "small-baseline-b8-f1024",
+      "BaselineEntries": 8,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 8,
+        "CandidateMatchesReturned": 0,
+        "NewCandidateRowsVisited": 1024
+      },
+      "CanonicalReportSha256": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334",
+      "Samples": [
+        {
+          "Milliseconds": 1.1785,
+          "AllocatedBytes": 3097024,
+          "Digest": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334"
+        },
+        {
+          "Milliseconds": 1.1442,
+          "AllocatedBytes": 3097024,
+          "Digest": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334"
+        },
+        {
+          "Milliseconds": 1.2874,
+          "AllocatedBytes": 3097024,
+          "Digest": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334"
+        },
+        {
+          "Milliseconds": 1.2838,
+          "AllocatedBytes": 3097024,
+          "Digest": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334"
+        },
+        {
+          "Milliseconds": 1.2765,
+          "AllocatedBytes": 3097024,
+          "Digest": "d7692eebd744b5b097304a97cc894d7f451f70611040ffa578e82f7332094334"
+        }
+      ],
+      "MedianMilliseconds": 1.2765,
+      "MedianAllocatedBytes": 3097024,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "migrate",
+      "Shape": "small-baseline-b8-f1024",
+      "BaselineEntries": 8,
+      "Candidates": 1024,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 1024,
+        "CandidateLookups": 8,
+        "CandidateMatchesReturned": 0
+      },
+      "CanonicalOutcomeSha256": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8",
+      "Samples": [
+        {
+          "Milliseconds": 7.7764,
+          "AllocatedBytes": 974352,
+          "Digest": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8"
+        },
+        {
+          "Milliseconds": 8.1081,
+          "AllocatedBytes": 974264,
+          "Digest": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8"
+        },
+        {
+          "Milliseconds": 8.4852,
+          "AllocatedBytes": 974448,
+          "Digest": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8"
+        },
+        {
+          "Milliseconds": 13.21,
+          "AllocatedBytes": 974264,
+          "Digest": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8"
+        },
+        {
+          "Milliseconds": 8.4196,
+          "AllocatedBytes": 974264,
+          "Digest": "78c92b98dc7a641de896182a5a8709e47afdca15cdc4399e2525eaee6db4ebb8"
+        }
+      ],
+      "MedianMilliseconds": 8.4196,
+      "MedianAllocatedBytes": 974264,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "compare",
+      "Shape": "scoped-groups-strict-audit",
+      "BaselineEntries": 768,
+      "Candidates": 768,
+      "IndexedWork": {
+        "CandidateRowsIndexed": 768,
+        "CandidateLookups": 256,
+        "CandidateMatchesReturned": 256,
+        "NewCandidateRowsVisited": 768
+      },
+      "CanonicalReportSha256": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623",
+      "Samples": [
+        {
+          "Milliseconds": 0.797,
+          "AllocatedBytes": 1727576,
+          "Digest": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623"
+        },
+        {
+          "Milliseconds": 0.8006,
+          "AllocatedBytes": 1727576,
+          "Digest": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623"
+        },
+        {
+          "Milliseconds": 0.9367,
+          "AllocatedBytes": 1727576,
+          "Digest": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623"
+        },
+        {
+          "Milliseconds": 0.7968,
+          "AllocatedBytes": 1727576,
+          "Digest": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623"
+        },
+        {
+          "Milliseconds": 0.8106,
+          "AllocatedBytes": 1727576,
+          "Digest": "93db9a0f8f558938b28f584567bbb8ae6aaa270f09af6928c0cdaa8264fc7623"
+        }
+      ],
+      "MedianMilliseconds": 0.8006,
+      "MedianAllocatedBytes": 1727576,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    },
+    {
+      "Operation": "waiver-lifecycle",
+      "Shape": "matching-occurrences-w512-u512",
+      "Waivers": 512,
+      "UnmatchedOccurrences": 512,
+      "IndexedWork": {
+        "UnmatchedRowsVisited": 512,
+        "UnmatchedRowsIndexed": 512,
+        "WaiverOccurrenceLookups": 512
+      },
+      "CanonicalReportSha256": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455",
+      "Samples": [
+        {
+          "Milliseconds": 17.9415,
+          "AllocatedBytes": 445008,
+          "Digest": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455"
+        },
+        {
+          "Milliseconds": 0.8613,
+          "AllocatedBytes": 445008,
+          "Digest": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455"
+        },
+        {
+          "Milliseconds": 0.8553,
+          "AllocatedBytes": 445008,
+          "Digest": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455"
+        },
+        {
+          "Milliseconds": 0.9248,
+          "AllocatedBytes": 445008,
+          "Digest": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455"
+        },
+        {
+          "Milliseconds": 0.918,
+          "AllocatedBytes": 445008,
+          "Digest": "fa3f135b627761fafe87798d5daf28aafb9b16dc42ea314b1c31fa59256ef455"
+        }
+      ],
+      "MedianMilliseconds": 0.918,
+      "MedianAllocatedBytes": 445008,
+      "SourceRevision": "8b69845e",
+      "Environment": ".NET 10.0.15; Microsoft Windows 10.0.19045; X64; processors=6"
+    }
+  ]
+}
