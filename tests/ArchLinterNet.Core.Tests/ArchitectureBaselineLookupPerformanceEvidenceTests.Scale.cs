@@ -78,7 +78,10 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         ArchitectureBaselineDocument baseline = CreateBaseline(1, baselineCount);
         IReadOnlyList<ArchitectureBaselineCandidate> candidates = CreateCandidates(candidateCount, structured: false);
         Scenario scenario = new(CreatePolicy(), baseline, candidates);
-        ArchitectureBaselineApplicationService service = CreateApplicationService(baseline, candidates);
+        ArchitectureBaselineApplicationService service = CreateApplicationService(
+            baseline,
+            candidates,
+            useRealGenerator: true);
         var request = new BaselineMigrateRequest
         {
             PolicyPath = "synthetic.arch.yml",

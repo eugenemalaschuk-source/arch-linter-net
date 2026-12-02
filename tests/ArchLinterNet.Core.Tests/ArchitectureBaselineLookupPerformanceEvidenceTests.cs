@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ArchLinterNet.Core.Contracts;
+using ArchLinterNet.Core.Contracts.Abstractions;
 using ArchLinterNet.Core.Contracts.Families;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Reporting;
@@ -329,9 +330,13 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
 
     private static ArchitectureBaselineApplicationService CreateApplicationService(
         ArchitectureBaselineDocument baseline,
-        IReadOnlyList<ArchitectureBaselineCandidate> candidates)
+        IReadOnlyList<ArchitectureBaselineCandidate> candidates,
+        bool useRealGenerator = false)
     {
         ArchitectureContractDocument policy = CreatePolicy();
+        IArchitectureBaselineGenerator generator = useRealGenerator
+            ? new ArchitectureBaselineGenerator()
+            : new FakeBaselineGenerator();
         var runner = new FakeContractRunner(ArchitectureBaselineApplicationServiceHelper.CreateEmptySession(policy))
         {
             BaselineCandidates = candidates,
@@ -341,7 +346,7 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             setup,
             new FakeContractHandlerRegistry(),
             new FakeContractExecutor(),
-            new ArchitectureBaselineGenerator(),
+            generator,
             new FakeBaselineLoadingService { DocumentToReturn = baseline });
     }
 

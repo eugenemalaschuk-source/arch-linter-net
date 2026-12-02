@@ -41,7 +41,10 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         });
 
         Scenario migration = CreateMixedCardinalityScenario(version: 1, structured: false);
-        ArchitectureBaselineApplicationService migrationService = CreateApplicationService(migration.Baseline, migration.Candidates);
+        ArchitectureBaselineApplicationService migrationService = CreateApplicationService(
+            migration.Baseline,
+            migration.Candidates,
+            useRealGenerator: true);
         var migrateRequest = new BaselineMigrateRequest
         {
             PolicyPath = "synthetic.arch.yml",
@@ -188,7 +191,10 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
 
     private static void WriteMigrationScenario(string shape, Scenario scenario, string sourceRevision, string environment)
     {
-        ArchitectureBaselineApplicationService service = CreateApplicationService(scenario.Baseline, scenario.Candidates);
+        ArchitectureBaselineApplicationService service = CreateApplicationService(
+            scenario.Baseline,
+            scenario.Candidates,
+            useRealGenerator: true);
         var request = new BaselineMigrateRequest
         {
             PolicyPath = "synthetic.arch.yml",
