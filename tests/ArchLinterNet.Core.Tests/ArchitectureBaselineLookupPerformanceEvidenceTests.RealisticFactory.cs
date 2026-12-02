@@ -1,7 +1,6 @@
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Contracts.Families;
 using ArchLinterNet.Core.Model;
-using ArchLinterNet.Core.Reporting;
 using ArchLinterNet.Core.Validation;
 
 namespace ArchLinterNet.Core.Tests;
@@ -17,23 +16,23 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
 
     private static Scenario CreateMixedCardinalityScenario(int version, bool structured)
     {
-        const int bucketCount = 160;
-        const int ambiguousMultiplicity = 4;
+        const int BucketCount = 160;
+        const int AmbiguousMultiplicity = 4;
         List<ArchitectureBaselineCandidate> baselineRows = [];
         List<ArchitectureBaselineCandidate> candidates = [];
 
-        IReadOnlyList<ArchitectureBaselineCandidate> staleRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 1_000);
+        IReadOnlyList<ArchitectureBaselineCandidate> staleRows = CreateUniqueCandidates(BucketCount, structured, occurrenceOffset: 1_000);
         baselineRows.AddRange(staleRows);
 
-        IReadOnlyList<ArchitectureBaselineCandidate> matchedRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 10_000);
+        IReadOnlyList<ArchitectureBaselineCandidate> matchedRows = CreateUniqueCandidates(BucketCount, structured, occurrenceOffset: 10_000);
         baselineRows.AddRange(matchedRows);
         candidates.AddRange(matchedRows);
 
-        IReadOnlyList<ArchitectureBaselineCandidate> ambiguousRows = CreateUniqueCandidates(bucketCount, structured, occurrenceOffset: 20_000);
+        IReadOnlyList<ArchitectureBaselineCandidate> ambiguousRows = CreateUniqueCandidates(BucketCount, structured, occurrenceOffset: 20_000);
         baselineRows.AddRange(ambiguousRows);
         foreach (ArchitectureBaselineCandidate row in ambiguousRows)
         {
-            for (int copy = 0; copy < ambiguousMultiplicity; copy++)
+            for (int copy = 0; copy < AmbiguousMultiplicity; copy++)
             {
                 candidates.Add(row);
             }
@@ -161,8 +160,7 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
         }
 
         ArchitectureBaselineGenerator generator = new();
-        ArchitectureBaselineDocument document = generator.BuildFromEntries(
-            migratedEntries, ArchitectureViolationIdentity.CurrentVersion);
+        ArchitectureBaselineDocument document = generator.BuildFromEntries(migratedEntries);
         return new BaselineMigrateOutcome(
             ambiguous == 0,
             generator.Serialize(document),

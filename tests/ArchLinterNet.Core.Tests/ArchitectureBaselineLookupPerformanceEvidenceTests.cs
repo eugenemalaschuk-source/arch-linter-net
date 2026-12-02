@@ -83,10 +83,10 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             Candidates = candidateCount,
             IndexedWork = new
             {
-                CandidateRowsIndexed = work.CandidateRowsIndexed,
-                CandidateLookups = work.CandidateLookups,
-                CandidateMatchesReturned = work.CandidateMatchesReturned,
-                NewCandidateRowsVisited = work.NewCandidateRowsVisited,
+                work.CandidateRowsIndexed,
+                work.CandidateLookups,
+                work.CandidateMatchesReturned,
+                work.NewCandidateRowsVisited,
             },
             CanonicalReportSha256 = digest,
             Samples = samples,
@@ -125,9 +125,9 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             Candidates = candidateCount,
             IndexedWork = new
             {
-                CandidateRowsIndexed = work.CandidateRowsIndexed,
-                CandidateLookups = work.CandidateLookups,
-                CandidateMatchesReturned = work.CandidateMatchesReturned,
+                work.CandidateRowsIndexed,
+                work.CandidateLookups,
+                work.CandidateMatchesReturned,
             },
             CanonicalReportSha256 = digest,
             Samples = samples,
@@ -197,7 +197,7 @@ public sealed partial class ArchitectureBaselineLookupPerformanceEvidenceTests
             VariedDimension = variedDimension,
             OwnerDescriptors = ownerCount,
             Findings = findingCount,
-            IndexedWork = new { OwnerDescriptorsIndexed = work.OwnerDescriptorsIndexed, OwnerLookups = work.OwnerLookups },
+            IndexedWork = new { work.OwnerDescriptorsIndexed, work.OwnerLookups },
             CanonicalReportSha256 = digest,
             Samples = samples,
             MedianMilliseconds = Median(samples.Select(sample => sample.Milliseconds)),

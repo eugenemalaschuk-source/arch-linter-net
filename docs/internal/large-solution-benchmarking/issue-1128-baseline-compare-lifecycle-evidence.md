@@ -8,6 +8,27 @@ migration multiplicity and ordering, case sensitivity, waiver alias behavior, an
 attribution. It adds no global cache, public API, or baseline-format change. This is maintenance
 stabilization intended for a future v0.10.2 patch candidate; it does not mean that release is complete.
 
+## Lookup complexity and success criteria
+
+Let `B` be baseline entries, `F` candidate findings, `W` waiver occurrences, `U` unmatched rows, and
+`C` owner contract descriptors. These are expected indexing and lookup costs under ordinary hash
+distribution; they exclude mandatory result construction and sorting. Returning every candidate for
+an ambiguous key also adds work proportional to the matches returned.
+
+| Operation | Before | Indexed |
+| --- | --- | --- |
+| Comparison | `O(B × F)` | `O(B + F)` |
+| Migration | `O(B × F)` | `O(B + F)` |
+| Waiver lifecycle | `O(W × U)` | `O(W + U)` |
+| Applicability projection | `O(F × C)` | `O(F + C)` |
+
+The original success criteria require exact before/after semantic digests and migration multiplicities,
+at least `1.2×` speedup at the largest target dimensions (`B=512`, `W=512`, and `C=512`), no tested
+shape more than `2×` slower, and no tested shape allocating more than `3×` its before value. The
+largest-dimension results are `4.59×` for comparison, `5.15×` for lookup-only migration, `1.22×` for
+waiver lifecycle, and `1.65×` for applicability. Across the measured matrices, the maximum slowdown
+is `1.88×` and the maximum allocation increase is `1.43×`.
+
 ## Measurement method and provenance
 
 The before source is <code>3360a3ef1d6c327f7110c467cd41357b1f0ed94c</code>. The after source containing
