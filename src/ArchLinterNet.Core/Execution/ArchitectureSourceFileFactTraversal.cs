@@ -20,7 +20,8 @@ internal sealed class ArchitectureSourceFileFactTraversal
     private readonly IReadOnlyList<string>? _preprocessorSymbols;
     private readonly IArchitectureFileSystem _fileSystem;
     private readonly ArchitectureSourceTextCache? _sourceTextCache;
-    private readonly IReadOnlyList<(string SourcePath, string AssemblyName)> _sourcePathAssemblyOwnership;
+    private IReadOnlyList<(string SourcePath, string AssemblyName)>? _sourcePathAssemblyOwnership;
+    private ArchitectureSourcePathOwnershipIndex? _sourcePathAssemblyOwnershipIndex;
     private readonly CancellationToken _cancellationToken;
     private readonly AnalysisSessionProfilingCounters? _profilingCounters;
     private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
@@ -94,14 +95,17 @@ internal sealed class ArchitectureSourceFileFactTraversal
     internal SourceScanResult RunSourceScan()
     {
         _profilingCounters?.RecordSourceScanPass();
-        IReadOnlyList<(string SourceRoot, string AssemblyName)> ownershipEntries = _sourcePathAssemblyOwnership
-            .Select(static entry => (entry.SourcePath, entry.AssemblyName))
-            .ToList();
+        ArchitectureSourcePathOwnershipIndex ownershipIndex = _sourcePathAssemblyOwnershipIndex ??=
+            new ArchitectureSourcePathOwnershipIndex(
+                _sourcePathAssemblyOwnership ?? throw new InvalidOperationException(
+                    "Source-path ownership has already been released without an index."),
+                _benchmarkWorkObserver);
+        _sourcePathAssemblyOwnership = null;
 
         SourceScanResult[] perRootResults = _partitionRunner.Run(
             _sourceRoots,
             _maxParallelism,
-            (sourceRoot, _) => ScanSourceRoot(sourceRoot, ownershipEntries),
+            (sourceRoot, _) => ScanSourceRoot(sourceRoot, ownershipIndex),
             _cancellationToken,
             _profilingCounters,
             _parallelEligibilityThreshold);
@@ -179,12 +183,13 @@ internal sealed class ArchitectureSourceFileFactTraversal
 
     private SourceScanResult ScanSourceRoot(
         string sourceRoot,
-        IReadOnlyList<(string SourceRoot, string AssemblyName)> ownershipEntries)
+        ArchitectureSourcePathOwnershipIndex ownershipIndex)
     {
         Dictionary<SourceFactKey, List<SourceDeclaration>> localMap = [];
         List<string> consumedSourceInputPaths = [];
         Dictionary<string, int> sourceFileLineCounts = new(StringComparer.Ordinal);
         List<string> unreadableSourceInputPaths = [];
+        Dictionary<string, string?> directoryOwnershipCache = new(StringComparer.Ordinal);
         _cancellationToken.ThrowIfCancellationRequested();
         string normalizedSourceRoot = NormalizeRelativePath(sourceRoot);
         string absoluteRoot = Path.Combine(_repositoryRoot, normalizedSourceRoot);
@@ -215,12 +220,16 @@ internal sealed class ArchitectureSourceFileFactTraversal
                 continue;
             }
 
+            if (ArchitectureGeneratedFileFilter.IsExcluded(relativeToRoot))
+            {
+                continue;
+            }
+
             string normalizedFilePath = NormalizePath(_repositoryRoot, absoluteFile);
-            string? assemblyName = ResolveOwnedAssemblyName(normalizedFilePath, ownershipEntries);
+            string? assemblyName = ownershipIndex.Resolve(normalizedFilePath, directoryOwnershipCache);
             if (ProcessSourceFile(
                     localMap,
                     assemblyName,
-                    absoluteRoot,
                     absoluteFile,
                     sourceFileLineCounts,
                     unreadableSourceInputPaths))
@@ -239,22 +248,10 @@ internal sealed class ArchitectureSourceFileFactTraversal
     private bool ProcessSourceFile(
         Dictionary<SourceFactKey, List<SourceDeclaration>> sourceMap,
         string? assemblyName,
-        string absoluteRoot,
         string absoluteFile,
         Dictionary<string, int> sourceFileLineCounts,
         List<string> unreadableSourceInputPaths)
     {
-        // Relative to the scanned root so ancestor directory names outside the repo
-        // can never be mistaken for excluded segments.
-        string relativeToRoot = Path.GetRelativePath(absoluteRoot, absoluteFile)
-            .Replace('\\', '/');
-
-        if (IsOutsideConfiguredSourceRoot(relativeToRoot)
-            || ArchitectureGeneratedFileFilter.IsExcluded(relativeToRoot))
-        {
-            return false;
-        }
-
         if (!TryReadSourceText(absoluteFile, out string sourceText))
         {
             unreadableSourceInputPaths.Add(NormalizePath(_repositoryRoot, absoluteFile));
@@ -369,14 +366,17 @@ internal sealed class ArchitectureSourceFileFactTraversal
             return ownership;
         }
 
+        string[] normalizedSourceRoots = sourceRoots
+            .Select(NormalizeRelativePath)
+            .Distinct(_ordinal)
+            .ToArray();
+
         if (projectDiscovery == null)
         {
             if (targetAssemblyNames.Count == 1)
             {
                 string soleAssemblyName = targetAssemblyNames.First();
-                foreach (string sourceRoot in sourceRoots
-                             .Select(NormalizeRelativePath)
-                             .Distinct(_ordinal))
+                foreach (string sourceRoot in normalizedSourceRoots)
                 {
                     ownership.Add((sourceRoot, soleAssemblyName));
                 }
@@ -392,54 +392,13 @@ internal sealed class ArchitectureSourceFileFactTraversal
 
         foreach ((string discoveredRoot, string assemblyName) in discoveredRoots)
         {
-            if (sourceRoots
-                .Select(NormalizeRelativePath)
-                .Distinct(_ordinal)
-                .Any(configuredRoot => PathsOverlap(discoveredRoot, configuredRoot)))
+            if (normalizedSourceRoots.Any(configuredRoot => PathsOverlap(discoveredRoot, configuredRoot)))
             {
                 ownership.Add((discoveredRoot, assemblyName));
             }
         }
 
         return ownership;
-    }
-
-    private static string? ResolveOwnedAssemblyName(
-        string sourceRoot,
-        IReadOnlyList<(string SourceRoot, string AssemblyName)> discoveredRoots)
-    {
-        List<(string SourceRoot, string AssemblyName)> exactMatches = discoveredRoots
-            .Where(entry => _ordinal.Equals(entry.SourceRoot, sourceRoot))
-            .ToList();
-
-        if (exactMatches.Count == 1)
-        {
-            return exactMatches[0].AssemblyName;
-        }
-
-        if (exactMatches.Count > 1)
-        {
-            return null;
-        }
-
-        List<(string SourceRoot, string AssemblyName)> ancestorMatches = discoveredRoots
-            .Where(entry => IsSameOrDescendantPath(sourceRoot, entry.SourceRoot))
-            .OrderByDescending(entry => entry.SourceRoot.Length)
-            .ToList();
-
-        if (ancestorMatches.Count == 0)
-        {
-            return null;
-        }
-
-        int longestLength = ancestorMatches[0].SourceRoot.Length;
-        List<string> mostSpecificAssemblies = ancestorMatches
-            .Where(entry => entry.SourceRoot.Length == longestLength)
-            .Select(entry => entry.AssemblyName)
-            .Distinct(_ordinal)
-            .ToList();
-
-        return mostSpecificAssemblies.Count == 1 ? mostSpecificAssemblies[0] : null;
     }
 
     private static bool IsSameOrDescendantPath(string path, string ancestor)

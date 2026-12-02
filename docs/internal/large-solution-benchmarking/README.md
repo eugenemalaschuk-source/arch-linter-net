@@ -210,6 +210,11 @@ The indexed cycle baseline candidate comparison, including reproducible legacy/c
 allocation, work-count, and output-digest evidence for #1125, is documented in
 [`issue-1125-cycle-baseline-candidate-evidence.md`](issue-1125-cycle-baseline-candidate-evidence.md).
 
+The source-file ownership baseline and indexed after-measurements for #1131, including independent
+project/file scales, deterministic work counts, phase share, allocations, and retained index memory,
+are documented in
+[`issue-1131-source-file-ownership-evidence.md`](issue-1131-source-file-ownership-evidence.md).
+
 The #1123 dated correction, measurement boundaries, and per-task baseline/effect/disposition
 ledger are documented in
 [`issue-1123-audited-hot-path-evidence.md`](issue-1123-audited-hot-path-evidence.md).
