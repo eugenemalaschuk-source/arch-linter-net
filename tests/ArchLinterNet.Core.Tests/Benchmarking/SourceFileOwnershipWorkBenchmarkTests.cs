@@ -215,7 +215,7 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
             fileSystem.AddFile(absolutePath, source, DateTime.UnixEpoch);
         }
 
-        return new Fixture(repositoryRoot, fileSystem, ownership);
+        return new Fixture(RepositoryRoot, fileSystem, ownership);
     }
 
     private static string GetCanonicalSha256(ArchitectureSourceFileFactTraversal.SourceScanResult result)
