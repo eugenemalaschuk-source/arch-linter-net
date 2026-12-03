@@ -22,6 +22,10 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
 {
     private static readonly int[] _contractCounts = [1, 8, 32];
     private static readonly int[] _projectCounts = [2, 8, 32];
+    private static readonly JsonSerializerOptions _indentedJsonSerializerOptions = new()
+    {
+        WriteIndented = true
+    };
     private const int Repetitions = 5;
 
     [Test]
@@ -88,10 +92,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             },
             workloads = workloadResults
         };
-        File.WriteAllText(outputPath, JsonSerializer.Serialize(evidence, new JsonSerializerOptions
-        {
-            WriteIndented = true
-        }));
+        File.WriteAllText(outputPath, JsonSerializer.Serialize(evidence, _indentedJsonSerializerOptions));
 
         TestContext.WriteLine($"Captured indexed after evidence: {outputPath}");
         TestContext.WriteLine(JsonSerializer.Serialize(workloadResults.Select(result => new
@@ -195,7 +196,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         Assert.Multiple(() =>
         {
             Assert.That(observer.ContractMetadataIndexPathScans, Is.EqualTo(nodeCount));
-            Assert.That(observer.ContractMetadataPathProbes, Is.Zero);
+            Assert.That(BenchmarkWorkObserver.ContractMetadataPathProbes, Is.Zero);
             Assert.That(observer.ContractMetadataNodeVisits, Is.EqualTo(ownedNodeCount));
             Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(actualContractCount));
         });
@@ -245,7 +246,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         return result;
     }
 
-    private static IReadOnlyDictionary<(int ContractCount, int ProjectCount), BaselineSummary> ReadBaselineSummaries(
+    private static Dictionary<(int ContractCount, int ProjectCount), BaselineSummary> ReadBaselineSummaries(
         string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(path));
@@ -297,7 +298,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         return Math.Max(0, after - before);
     }
 
-    private static IReadOnlyList<ContractEntry> GetContractEntries(ArchitectureContractDocument document)
+    private static List<ContractEntry> GetContractEntries(ArchitectureContractDocument document)
     {
         var entries = new List<ContractEntry>();
         PropertyInfo[] properties = document.Contracts.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);

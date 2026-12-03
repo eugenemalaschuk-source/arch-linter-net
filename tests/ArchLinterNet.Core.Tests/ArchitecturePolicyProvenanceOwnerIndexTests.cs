@@ -71,7 +71,7 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
             Assert.That(observer.ContractMetadataIndexPathScans, Is.EqualTo(nodeCount));
             Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(ownerPaths.Count));
             Assert.That(observer.ContractMetadataNodeVisits, Is.EqualTo(expectedOwnedNodeVisits));
-            Assert.That(observer.ContractMetadataPathProbes, Is.Zero);
+            Assert.That(BenchmarkWorkObserver.ContractMetadataPathProbes, Is.Zero);
             Assert.That(
                 observer.ContractMetadataIndexPathScans
                 + observer.ContractMetadataOwnerBucketLookups

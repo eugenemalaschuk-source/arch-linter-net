@@ -92,7 +92,7 @@ internal sealed class BenchmarkWorkObserver
     internal long LayerMembershipProbes => Interlocked.Read(ref _layerMembershipProbes);
     internal long CelContextConstructions => Interlocked.Read(ref _celContextConstructions);
     internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
-    internal long ContractMetadataPathProbes => 0;
+    internal static long ContractMetadataPathProbes => 0;
     internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
     internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
 
