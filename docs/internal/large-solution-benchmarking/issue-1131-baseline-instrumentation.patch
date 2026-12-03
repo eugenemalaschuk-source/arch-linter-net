@@ -1,0 +1,413 @@
+diff --git a/src/ArchLinterNet.Core/Execution/ArchitectureSourceFileFactTraversal.cs b/src/ArchLinterNet.Core/Execution/ArchitectureSourceFileFactTraversal.cs
+index 9d266b08..8b276a30 100644
+--- a/src/ArchLinterNet.Core/Execution/ArchitectureSourceFileFactTraversal.cs
++++ b/src/ArchLinterNet.Core/Execution/ArchitectureSourceFileFactTraversal.cs
+@@ -1,3 +1,4 @@
++using System.Diagnostics;
+ using System.Reflection;
+ using ArchLinterNet.Core.Discovery;
+ using ArchLinterNet.Core.IO;
+@@ -216,7 +217,7 @@ internal sealed class ArchitectureSourceFileFactTraversal
+             }
+ 
+             string normalizedFilePath = NormalizePath(_repositoryRoot, absoluteFile);
+-            string? assemblyName = ResolveOwnedAssemblyName(normalizedFilePath, ownershipEntries);
++            string? assemblyName = ResolveOwnedAssemblyName(normalizedFilePath, ownershipEntries, _benchmarkWorkObserver);
+             if (ProcessSourceFile(
+                     localMap,
+                     assemblyName,
+@@ -406,40 +407,60 @@ internal sealed class ArchitectureSourceFileFactTraversal
+ 
+     private static string? ResolveOwnedAssemblyName(
+         string sourceRoot,
+-        IReadOnlyList<(string SourceRoot, string AssemblyName)> discoveredRoots)
++        IReadOnlyList<(string SourceRoot, string AssemblyName)> discoveredRoots,
++        BenchmarkWorkObserver? benchmarkWorkObserver)
+     {
+-        List<(string SourceRoot, string AssemblyName)> exactMatches = discoveredRoots
+-            .Where(entry => _ordinal.Equals(entry.SourceRoot, sourceRoot))
+-            .ToList();
++        benchmarkWorkObserver?.RecordSourceOwnershipResolverLookup();
++        long startTimestamp = benchmarkWorkObserver is null ? 0 : Stopwatch.GetTimestamp();
++        long allocatedBefore = benchmarkWorkObserver is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+ 
+-        if (exactMatches.Count == 1)
++        try
+         {
+-            return exactMatches[0].AssemblyName;
+-        }
++            benchmarkWorkObserver?.RecordSourceOwnershipEntryExaminations(discoveredRoots.Count);
++            List<(string SourceRoot, string AssemblyName)> exactMatches = discoveredRoots
++                .Where(entry => _ordinal.Equals(entry.SourceRoot, sourceRoot))
++                .ToList();
+ 
+-        if (exactMatches.Count > 1)
+-        {
+-            return null;
+-        }
++            if (exactMatches.Count == 1)
++            {
++                return exactMatches[0].AssemblyName;
++            }
+ 
+-        List<(string SourceRoot, string AssemblyName)> ancestorMatches = discoveredRoots
+-            .Where(entry => IsSameOrDescendantPath(sourceRoot, entry.SourceRoot))
+-            .OrderByDescending(entry => entry.SourceRoot.Length)
+-            .ToList();
++            if (exactMatches.Count > 1)
++            {
++                return null;
++            }
+ 
+-        if (ancestorMatches.Count == 0)
+-        {
+-            return null;
+-        }
++            benchmarkWorkObserver?.RecordSourceOwnershipEntryExaminations(discoveredRoots.Count);
++            List<(string SourceRoot, string AssemblyName)> ancestorMatches = discoveredRoots
++                .Where(entry => IsSameOrDescendantPath(sourceRoot, entry.SourceRoot))
++                .OrderByDescending(entry => entry.SourceRoot.Length)
++                .ToList();
++            benchmarkWorkObserver?.RecordSourceOwnershipAncestorCandidatesSorted(ancestorMatches.Count);
+ 
+-        int longestLength = ancestorMatches[0].SourceRoot.Length;
+-        List<string> mostSpecificAssemblies = ancestorMatches
+-            .Where(entry => entry.SourceRoot.Length == longestLength)
+-            .Select(entry => entry.AssemblyName)
+-            .Distinct(_ordinal)
+-            .ToList();
++            if (ancestorMatches.Count == 0)
++            {
++                return null;
++            }
++
++            int longestLength = ancestorMatches[0].SourceRoot.Length;
++            List<string> mostSpecificAssemblies = ancestorMatches
++                .Where(entry => entry.SourceRoot.Length == longestLength)
++                .Select(entry => entry.AssemblyName)
++                .Distinct(_ordinal)
++                .ToList();
+ 
+-        return mostSpecificAssemblies.Count == 1 ? mostSpecificAssemblies[0] : null;
++            return mostSpecificAssemblies.Count == 1 ? mostSpecificAssemblies[0] : null;
++        }
++        finally
++        {
++            if (benchmarkWorkObserver is not null)
++            {
++                benchmarkWorkObserver.RecordSourceOwnershipResolverMeasurement(
++                    Stopwatch.GetElapsedTime(startTimestamp).Ticks,
++                    GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
++            }
++        }
+     }
+ 
+     private static bool IsSameOrDescendantPath(string path, string ancestor)
+diff --git a/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs b/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
+index 9820a023..97e01ded 100644
+--- a/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
++++ b/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
+@@ -31,12 +31,24 @@ internal sealed class BenchmarkWorkObserver
+     private long _projectFileParses;
+     private long _sourceFactFileParses;
+     private long _sourceFactSourceFileReads;
++    private long _sourceOwnershipAncestorCandidatesSorted;
++    private long _sourceOwnershipEntryExaminations;
++    private long _sourceOwnershipResolverLookups;
++    private long _sourceOwnershipResolverElapsedTicks;
++    private long _sourceOwnershipResolverAllocatedBytes;
+     private long _sourceTextCacheHits;
+     private long _sourceTextCacheMisses;
+ 
+     internal long ProjectFileParses => Interlocked.Read(ref _projectFileParses);
+     internal long SourceFactFileParses => Interlocked.Read(ref _sourceFactFileParses);
+     internal long SourceFactSourceFileReads => Interlocked.Read(ref _sourceFactSourceFileReads);
++    internal long SourceOwnershipAncestorCandidatesSorted =>
++        Interlocked.Read(ref _sourceOwnershipAncestorCandidatesSorted);
++    internal long SourceOwnershipEntryExaminations => Interlocked.Read(ref _sourceOwnershipEntryExaminations);
++    internal long SourceOwnershipResolverLookups => Interlocked.Read(ref _sourceOwnershipResolverLookups);
++    internal long SourceOwnershipResolverElapsedTicks => Interlocked.Read(ref _sourceOwnershipResolverElapsedTicks);
++    internal long SourceOwnershipResolverAllocatedBytes =>
++        Interlocked.Read(ref _sourceOwnershipResolverAllocatedBytes);
+     internal long SourceTextCacheHits => Interlocked.Read(ref _sourceTextCacheHits);
+     internal long SourceTextCacheMisses => Interlocked.Read(ref _sourceTextCacheMisses);
+     internal long FriendAssemblySourceDirectoriesEnumerated =>
+@@ -78,6 +90,27 @@ internal sealed class BenchmarkWorkObserver
+         Interlocked.Increment(ref _sourceFactSourceFileReads);
+     }
+ 
++    internal void RecordSourceOwnershipResolverLookup()
++    {
++        Interlocked.Increment(ref _sourceOwnershipResolverLookups);
++    }
++
++    internal void RecordSourceOwnershipEntryExaminations(long count)
++    {
++        Interlocked.Add(ref _sourceOwnershipEntryExaminations, count);
++    }
++
++    internal void RecordSourceOwnershipAncestorCandidatesSorted(long count)
++    {
++        Interlocked.Add(ref _sourceOwnershipAncestorCandidatesSorted, count);
++    }
++
++    internal void RecordSourceOwnershipResolverMeasurement(long elapsedTicks, long allocatedBytes)
++    {
++        Interlocked.Add(ref _sourceOwnershipResolverElapsedTicks, elapsedTicks);
++        Interlocked.Add(ref _sourceOwnershipResolverAllocatedBytes, allocatedBytes);
++    }
++
+     internal void RecordSourceTextCacheHit()
+     {
+         Interlocked.Increment(ref _sourceTextCacheHits);
+@@ -195,6 +228,11 @@ internal sealed class BenchmarkWorkObserver
+         AddIfObserved(values, nameof(ProjectFileParses), ProjectFileParses);
+         AddIfObserved(values, nameof(SourceFactFileParses), SourceFactFileParses);
+         AddIfObserved(values, nameof(SourceFactSourceFileReads), SourceFactSourceFileReads);
++        AddIfObserved(values, nameof(SourceOwnershipAncestorCandidatesSorted), SourceOwnershipAncestorCandidatesSorted);
++        AddIfObserved(values, nameof(SourceOwnershipEntryExaminations), SourceOwnershipEntryExaminations);
++        AddIfObserved(values, nameof(SourceOwnershipResolverLookups), SourceOwnershipResolverLookups);
++        AddIfObserved(values, nameof(SourceOwnershipResolverElapsedTicks), SourceOwnershipResolverElapsedTicks);
++        AddIfObserved(values, nameof(SourceOwnershipResolverAllocatedBytes), SourceOwnershipResolverAllocatedBytes);
+         AddIfObserved(values, nameof(SourceTextCacheHits), SourceTextCacheHits);
+         AddIfObserved(values, nameof(SourceTextCacheMisses), SourceTextCacheMisses);
+         AddIfObserved(values, nameof(FriendAssemblySourceDirectoriesEnumerated),
+diff --git a/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceFileOwnershipWorkBenchmarkTests.cs b/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceFileOwnershipWorkBenchmarkTests.cs
+new file mode 100644
+index 00000000..8787d3bd
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceFileOwnershipWorkBenchmarkTests.cs
+@@ -0,0 +1,232 @@
++using System.Diagnostics;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.Json;
++using ArchLinterNet.Core.Execution;
++using ArchLinterNet.Core.Profiling;
++using NUnit.Framework;
++
++namespace ArchLinterNet.Core.Tests.Benchmarking;
++
++[TestFixture]
++public sealed class SourceFileOwnershipWorkBenchmarkTests
++{
++    private static readonly string _sourceRevision =
++        Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION")
++        ?? "ed3e70a887b6cd692b299d5f2e33d8046a9e9f75";
++    private const string TestAssemblyName = "ArchLinterNet.Core.Tests";
++    private static readonly int[] _projectCounts = [2, 8, 24];
++    private static readonly int[] _sourceFileCounts = [8, 32, 96];
++
++    [Test]
++    [Explicit("Captures issue #1131 raw old source-ownership baseline evidence.")]
++    public void CaptureBaselineSourceOwnershipEvidence()
++    {
++        // Force one unrecorded call first so JIT and one-time runtime work do not become a sample.
++        _ = RunScan(projectCount: 2, sourceFileCount: 2, benchmarkWorkObserver: null);
++
++        foreach (int projectCount in _projectCounts)
++        {
++            foreach (int sourceFileCount in _sourceFileCounts)
++            {
++                Fixture fixture = CreateFixture(projectCount, sourceFileCount);
++                for (int repetition = 1; repetition <= 5; repetition++)
++                {
++                    Sample sample = Measure(fixture, projectCount, sourceFileCount, repetition);
++                    TestContext.WriteLine(JsonSerializer.Serialize(sample.ToJson()));
++                }
++            }
++        }
++    }
++
++    private static Sample Measure(Fixture fixture, int projectCount, int sourceFileCount, int repetition)
++    {
++        BenchmarkWorkObserver observer = new();
++        long retainedBefore = GC.GetTotalMemory(forceFullCollection: true);
++        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
++        long preparationStart = Stopwatch.GetTimestamp();
++        ArchitectureSourceFileFactTraversal traversal = CreateTraversal(fixture, observer);
++        double preparationElapsedMilliseconds = Stopwatch.GetElapsedTime(preparationStart).TotalMilliseconds;
++        long preparationAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
++        long preparationRetainedBytes = GC.GetTotalMemory(forceFullCollection: true) - retainedBefore;
++        GC.KeepAlive(traversal);
++
++        long scanStart = Stopwatch.GetTimestamp();
++        ArchitectureSourceFileFactTraversal.SourceScanResult result = traversal.RunSourceScan();
++        double sourceScanElapsedMilliseconds = Stopwatch.GetElapsedTime(scanStart).TotalMilliseconds;
++        string canonicalSha256 = GetCanonicalSha256(result);
++
++        long expectedEntryExaminations = 2L * projectCount * sourceFileCount;
++        long expectedAncestorCandidatesSorted = sourceFileCount;
++        Assert.Multiple(() =>
++        {
++            Assert.That(observer.SourceOwnershipResolverLookups, Is.EqualTo(sourceFileCount));
++            Assert.That(observer.SourceOwnershipEntryExaminations, Is.EqualTo(expectedEntryExaminations));
++            Assert.That(observer.SourceOwnershipAncestorCandidatesSorted, Is.EqualTo(expectedAncestorCandidatesSorted));
++            Assert.That(result.SourceFileLineCounts, Has.Count.EqualTo(sourceFileCount));
++            Assert.That(result.SourceMap, Has.Count.EqualTo(sourceFileCount));
++            Assert.That(result.SourceMap.Keys.All(key => key.AssemblyName == TestAssemblyName), Is.True);
++            Assert.That(canonicalSha256, Is.EqualTo(GetExpectedCanonicalSha256(sourceFileCount)));
++        });
++
++        return new Sample(
++            _sourceRevision,
++            Environment.Version.ToString(),
++            RuntimeInformation.OSDescription,
++            RuntimeInformation.ProcessArchitecture.ToString(),
++            Environment.ProcessorCount,
++            projectCount,
++            sourceFileCount,
++            repetition,
++            expectedEntryExaminations,
++            observer.SourceOwnershipEntryExaminations,
++            expectedAncestorCandidatesSorted,
++            observer.SourceOwnershipAncestorCandidatesSorted,
++            observer.SourceOwnershipResolverLookups,
++            TimeSpan.FromTicks(observer.SourceOwnershipResolverElapsedTicks).TotalMilliseconds,
++            observer.SourceOwnershipResolverElapsedTicks,
++            (double)observer.SourceOwnershipResolverElapsedTicks / sourceFileCount / TimeSpan.TicksPerMillisecond,
++            observer.SourceOwnershipResolverAllocatedBytes,
++            (double)observer.SourceOwnershipResolverAllocatedBytes / sourceFileCount,
++            sourceScanElapsedMilliseconds,
++            preparationElapsedMilliseconds,
++            preparationAllocatedBytes,
++            preparationRetainedBytes,
++            canonicalSha256);
++    }
++
++    private static ArchitectureSourceFileFactTraversal.SourceScanResult RunScan(
++        int projectCount,
++        int sourceFileCount,
++        BenchmarkWorkObserver? benchmarkWorkObserver)
++    {
++        Fixture fixture = CreateFixture(projectCount, sourceFileCount);
++        return CreateTraversal(fixture, benchmarkWorkObserver).RunSourceScan();
++    }
++
++    private static ArchitectureSourceFileFactTraversal CreateTraversal(
++        Fixture fixture,
++        BenchmarkWorkObserver? benchmarkWorkObserver)
++    {
++        return new ArchitectureSourceFileFactTraversal(
++            [typeof(SourceFileOwnershipWorkBenchmarkTests).Assembly],
++            fixture.RepositoryRoot,
++            ["src"],
++            preprocessorSymbols: null,
++            fixture.FileSystem,
++            new ArchitectureSourceFileFactIndex.ProjectOwnership(
++                ProjectDiscovery: null,
++                SourceRootAssemblyOwnership: fixture.Ownership),
++            new ArchitectureSourceFileFactIndex.ConstructionOptions(
++                ProfilingCounters: null,
++                CancellationToken: CancellationToken.None,
++                MaxParallelism: 1,
++                BenchmarkWorkObserver: benchmarkWorkObserver));
++    }
++
++    private static Fixture CreateFixture(int projectCount, int sourceFileCount)
++    {
++        const string RepositoryRoot = "/fake/repo";
++        string absoluteSourceRoot = Path.Combine(RepositoryRoot, "src");
++        FakeArchitectureFileSystem fileSystem = new();
++        fileSystem.AddDirectory(absoluteSourceRoot);
++        Dictionary<string, string> ownership = new(StringComparer.Ordinal);
++
++        for (int projectIndex = 0; projectIndex < projectCount; projectIndex++)
++        {
++            ownership.Add($"src/Project{projectIndex:D3}", TestAssemblyName);
++        }
++
++        for (int fileIndex = 0; fileIndex < sourceFileCount; fileIndex++)
++        {
++            string relativePath = $"src/Project000/Feature{fileIndex:D3}/Type{fileIndex:D3}.cs";
++            string absolutePath = Path.Combine(RepositoryRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
++            string source = $"namespace Synthetic.SourceOwnership; public sealed class Type{fileIndex:D3} {{ }}";
++            fileSystem.AddFile(absolutePath, source, DateTime.UnixEpoch);
++        }
++
++        return new Fixture(RepositoryRoot, fileSystem, ownership);
++    }
++
++    private static string GetCanonicalSha256(ArchitectureSourceFileFactTraversal.SourceScanResult result)
++    {
++        string canonical = string.Join('\n', result.SourceMap
++            .OrderBy(entry => entry.Key.AssemblyName, StringComparer.Ordinal)
++            .ThenBy(entry => entry.Key.FullTypeName, StringComparer.Ordinal)
++            .SelectMany(entry => entry.Value
++                .OrderBy(declaration => declaration.FilePath, StringComparer.Ordinal)
++                .Select(declaration => $"{entry.Key.AssemblyName}\t{entry.Key.FullTypeName}\t{declaration.FilePath}")));
++        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
++    }
++
++    private static string GetExpectedCanonicalSha256(int sourceFileCount)
++    {
++        string canonical = string.Join('\n', Enumerable.Range(0, sourceFileCount)
++            .Select(fileIndex =>
++                $"{TestAssemblyName}\tSynthetic.SourceOwnership.Type{fileIndex:D3}\tsrc/Project000/Feature{fileIndex:D3}/Type{fileIndex:D3}.cs"));
++        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
++    }
++
++    private sealed record Fixture(
++        string RepositoryRoot,
++        FakeArchitectureFileSystem FileSystem,
++        IReadOnlyDictionary<string, string> Ownership);
++
++    private sealed record Sample(
++        string SourceRevision,
++        string Runtime,
++        string Os,
++        string Architecture,
++        int ProcessorCount,
++        int ProjectCount,
++        int SourceFileCount,
++        int Repetition,
++        long ExpectedEntryExaminations,
++        long ObservedEntryExaminations,
++        long ExpectedAncestorCandidatesSorted,
++        long ObservedAncestorCandidatesSorted,
++        long ResolverLookups,
++        double ResolverElapsedMilliseconds,
++        long ResolverElapsedTicks,
++        double ResolverElapsedMillisecondsPerCall,
++        long ResolverAllocatedBytes,
++        double ResolverAllocatedBytesPerFile,
++        double SourceScanElapsedMilliseconds,
++        double PreparationElapsedMilliseconds,
++        long PreparationAllocatedBytes,
++        long PreparationRetainedManagedBytesApproximate,
++        string CanonicalSha256)
++    {
++        public object ToJson() => new
++        {
++            schema = "issue-1131-baseline-v1",
++            recordType = "raw-repetition",
++            sourceRevision = SourceRevision,
++            runtime = Runtime,
++            os = Os,
++            architecture = Architecture,
++            processorCount = ProcessorCount,
++            projectCount = ProjectCount,
++            sourceFileCount = SourceFileCount,
++            repetition = Repetition,
++            pathDepth = 4,
++            exactMatches = 0,
++            expectedEntryExaminations = ExpectedEntryExaminations,
++            observedEntryExaminations = ObservedEntryExaminations,
++            expectedAncestorCandidatesSorted = ExpectedAncestorCandidatesSorted,
++            observedAncestorCandidatesSorted = ObservedAncestorCandidatesSorted,
++            resolverLookups = ResolverLookups,
++            resolverElapsedMilliseconds = ResolverElapsedMilliseconds,
++            resolverElapsedTicks = ResolverElapsedTicks,
++            resolverElapsedMillisecondsPerCall = ResolverElapsedMillisecondsPerCall,
++            resolverAllocatedBytes = ResolverAllocatedBytes,
++            resolverAllocatedBytesPerFile = ResolverAllocatedBytesPerFile,
++            sourceScanElapsedMilliseconds = SourceScanElapsedMilliseconds,
++            preparationElapsedMilliseconds = PreparationElapsedMilliseconds,
++            preparationAllocatedBytes = PreparationAllocatedBytes,
++            preparationRetainedManagedBytesApproximate = PreparationRetainedManagedBytesApproximate,
++            canonicalSha256 = CanonicalSha256
++        };
++    }
++}
+

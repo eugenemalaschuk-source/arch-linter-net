@@ -31,12 +31,38 @@ internal sealed class BenchmarkWorkObserver
     private long _projectFileParses;
     private long _sourceFactFileParses;
     private long _sourceFactSourceFileReads;
+    private long _sourceOwnershipAncestorPathProbes;
+    private long _sourceOwnershipDirectoryCacheHits;
+    private long _sourceOwnershipDirectoryCacheMisses;
+    private long _sourceOwnershipDirectoryCacheStores;
+    private long _sourceOwnershipExactPathProbes;
+    private long _sourceOwnershipIndexEntries;
+    private long _sourceOwnershipIndexPreparationAllocatedBytes;
+    private long _sourceOwnershipIndexPreparationElapsedTicks;
+    private long _sourceOwnershipResolutionElapsedTicks;
+    private long _sourceOwnershipResolverAllocatedBytes;
+    private long _sourceOwnershipResolverLookups;
     private long _sourceTextCacheHits;
     private long _sourceTextCacheMisses;
 
     internal long ProjectFileParses => Interlocked.Read(ref _projectFileParses);
     internal long SourceFactFileParses => Interlocked.Read(ref _sourceFactFileParses);
     internal long SourceFactSourceFileReads => Interlocked.Read(ref _sourceFactSourceFileReads);
+    internal long SourceOwnershipAncestorPathProbes => Interlocked.Read(ref _sourceOwnershipAncestorPathProbes);
+    internal long SourceOwnershipDirectoryCacheHits => Interlocked.Read(ref _sourceOwnershipDirectoryCacheHits);
+    internal long SourceOwnershipDirectoryCacheMisses => Interlocked.Read(ref _sourceOwnershipDirectoryCacheMisses);
+    internal long SourceOwnershipDirectoryCacheStores => Interlocked.Read(ref _sourceOwnershipDirectoryCacheStores);
+    internal long SourceOwnershipExactPathProbes => Interlocked.Read(ref _sourceOwnershipExactPathProbes);
+    internal long SourceOwnershipIndexEntries => Interlocked.Read(ref _sourceOwnershipIndexEntries);
+    internal long SourceOwnershipIndexPreparationAllocatedBytes =>
+        Interlocked.Read(ref _sourceOwnershipIndexPreparationAllocatedBytes);
+    internal long SourceOwnershipIndexPreparationElapsedTicks =>
+        Interlocked.Read(ref _sourceOwnershipIndexPreparationElapsedTicks);
+    internal long SourceOwnershipResolutionElapsedTicks =>
+        Interlocked.Read(ref _sourceOwnershipResolutionElapsedTicks);
+    internal long SourceOwnershipResolverAllocatedBytes =>
+        Interlocked.Read(ref _sourceOwnershipResolverAllocatedBytes);
+    internal long SourceOwnershipResolverLookups => Interlocked.Read(ref _sourceOwnershipResolverLookups);
     internal long SourceTextCacheHits => Interlocked.Read(ref _sourceTextCacheHits);
     internal long SourceTextCacheMisses => Interlocked.Read(ref _sourceTextCacheMisses);
     internal long FriendAssemblySourceDirectoriesEnumerated =>
@@ -76,6 +102,49 @@ internal sealed class BenchmarkWorkObserver
     internal void RecordSourceFactSourceFileRead()
     {
         Interlocked.Increment(ref _sourceFactSourceFileReads);
+    }
+
+    internal void RecordSourceOwnershipResolution(long elapsedTicks, long allocatedBytes)
+    {
+        Interlocked.Increment(ref _sourceOwnershipResolverLookups);
+        Interlocked.Add(ref _sourceOwnershipResolutionElapsedTicks, elapsedTicks);
+        Interlocked.Add(ref _sourceOwnershipResolverAllocatedBytes, allocatedBytes);
+    }
+
+    internal void RecordSourceOwnershipIndexEntry()
+    {
+        Interlocked.Increment(ref _sourceOwnershipIndexEntries);
+    }
+
+    internal void RecordSourceOwnershipIndexPreparation(long elapsedTicks, long allocatedBytes)
+    {
+        Interlocked.Add(ref _sourceOwnershipIndexPreparationElapsedTicks, elapsedTicks);
+        Interlocked.Add(ref _sourceOwnershipIndexPreparationAllocatedBytes, allocatedBytes);
+    }
+
+    internal void RecordSourceOwnershipExactPathProbe()
+    {
+        Interlocked.Increment(ref _sourceOwnershipExactPathProbes);
+    }
+
+    internal void RecordSourceOwnershipAncestorPathProbe()
+    {
+        Interlocked.Increment(ref _sourceOwnershipAncestorPathProbes);
+    }
+
+    internal void RecordSourceOwnershipDirectoryCacheHit()
+    {
+        Interlocked.Increment(ref _sourceOwnershipDirectoryCacheHits);
+    }
+
+    internal void RecordSourceOwnershipDirectoryCacheMiss()
+    {
+        Interlocked.Increment(ref _sourceOwnershipDirectoryCacheMisses);
+    }
+
+    internal void RecordSourceOwnershipDirectoryCacheStore()
+    {
+        Interlocked.Increment(ref _sourceOwnershipDirectoryCacheStores);
     }
 
     internal void RecordSourceTextCacheHit()
@@ -195,6 +264,19 @@ internal sealed class BenchmarkWorkObserver
         AddIfObserved(values, nameof(ProjectFileParses), ProjectFileParses);
         AddIfObserved(values, nameof(SourceFactFileParses), SourceFactFileParses);
         AddIfObserved(values, nameof(SourceFactSourceFileReads), SourceFactSourceFileReads);
+        AddIfObserved(values, nameof(SourceOwnershipAncestorPathProbes), SourceOwnershipAncestorPathProbes);
+        AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheHits), SourceOwnershipDirectoryCacheHits);
+        AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheMisses), SourceOwnershipDirectoryCacheMisses);
+        AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheStores), SourceOwnershipDirectoryCacheStores);
+        AddIfObserved(values, nameof(SourceOwnershipExactPathProbes), SourceOwnershipExactPathProbes);
+        AddIfObserved(values, nameof(SourceOwnershipIndexEntries), SourceOwnershipIndexEntries);
+        AddIfObserved(values, nameof(SourceOwnershipIndexPreparationAllocatedBytes),
+            SourceOwnershipIndexPreparationAllocatedBytes);
+        AddIfObserved(values, nameof(SourceOwnershipIndexPreparationElapsedTicks),
+            SourceOwnershipIndexPreparationElapsedTicks);
+        AddIfObserved(values, nameof(SourceOwnershipResolutionElapsedTicks), SourceOwnershipResolutionElapsedTicks);
+        AddIfObserved(values, nameof(SourceOwnershipResolverAllocatedBytes), SourceOwnershipResolverAllocatedBytes);
+        AddIfObserved(values, nameof(SourceOwnershipResolverLookups), SourceOwnershipResolverLookups);
         AddIfObserved(values, nameof(SourceTextCacheHits), SourceTextCacheHits);
         AddIfObserved(values, nameof(SourceTextCacheMisses), SourceTextCacheMisses);
         AddIfObserved(values, nameof(FriendAssemblySourceDirectoriesEnumerated),
