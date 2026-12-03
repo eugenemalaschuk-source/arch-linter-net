@@ -10,6 +10,10 @@ internal sealed class BenchmarkWorkObserver
 {
     private long _astSemanticLookups;
     private long _celContextConstructions;
+    private long _contractMetadataIndexPathScans;
+    private long _contractMetadataPathProbes;
+    private long _contractMetadataNodeVisits;
+    private long _contractMetadataOwnerBucketLookups;
     private long _friendAssemblySourceDirectoriesEnumerated;
     private long _friendAssemblySourceFilesEnumerated;
     private long _friendAssemblySourceFileParses;
@@ -88,6 +92,10 @@ internal sealed class BenchmarkWorkObserver
     internal long AstSemanticLookups => Interlocked.Read(ref _astSemanticLookups);
     internal long LayerMembershipProbes => Interlocked.Read(ref _layerMembershipProbes);
     internal long CelContextConstructions => Interlocked.Read(ref _celContextConstructions);
+    internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
+    internal long ContractMetadataPathProbes => Interlocked.Read(ref _contractMetadataPathProbes);
+    internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
+    internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
 
     internal void RecordProjectFileParse()
     {
@@ -253,6 +261,26 @@ internal sealed class BenchmarkWorkObserver
         Interlocked.Increment(ref _celContextConstructions);
     }
 
+    internal void RecordContractMetadataIndexPathScan()
+    {
+        Interlocked.Increment(ref _contractMetadataIndexPathScans);
+    }
+
+    internal void RecordContractMetadataPathProbe()
+    {
+        Interlocked.Increment(ref _contractMetadataPathProbes);
+    }
+
+    internal void RecordContractMetadataNodeVisit()
+    {
+        Interlocked.Increment(ref _contractMetadataNodeVisits);
+    }
+
+    internal void RecordContractMetadataOwnerBucketLookup()
+    {
+        Interlocked.Increment(ref _contractMetadataOwnerBucketLookups);
+    }
+
     /// <summary>
     ///     Returns only boundaries observed at least once. A missing key therefore means that the
     ///     invocation did not exercise that boundary, while the properties above retain exact zero
@@ -300,6 +328,10 @@ internal sealed class BenchmarkWorkObserver
         AddIfObserved(values, nameof(AstSemanticLookups), AstSemanticLookups);
         AddIfObserved(values, nameof(LayerMembershipProbes), LayerMembershipProbes);
         AddIfObserved(values, nameof(CelContextConstructions), CelContextConstructions);
+        AddIfObserved(values, nameof(ContractMetadataIndexPathScans), ContractMetadataIndexPathScans);
+        AddIfObserved(values, nameof(ContractMetadataPathProbes), ContractMetadataPathProbes);
+        AddIfObserved(values, nameof(ContractMetadataNodeVisits), ContractMetadataNodeVisits);
+        AddIfObserved(values, nameof(ContractMetadataOwnerBucketLookups), ContractMetadataOwnerBucketLookups);
         return new ReadOnlyDictionary<string, long>(values);
     }
 

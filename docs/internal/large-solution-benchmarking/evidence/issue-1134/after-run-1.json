@@ -1,0 +1,516 @@
+{
+  "schemaVersion": "issue-1134-owner-binding-evidence/v1",
+  "captureStage": "after",
+  "sourceRevision": "e52f60d417c3e33a5e3c5b72d86dd64a7412eb5d",
+  "implementationSourceSha256": {
+    "architecturePolicyProvenanceIndex": "e2b1fd0cafce7c19fc1fd79bf0f7977f2e887d70486d008e1f81db4dee15d14a",
+    "architecturePolicyProvenancePath": "c80c9ec9abfe10435e33b7d4fd720f1969173a0f1df529c26e97f62eb6a3b70d"
+  },
+  "runtime": "10.0.15",
+  "os": "Microsoft Windows 10.0.19045",
+  "architecture": "X64",
+  "processorCount": 6,
+  "workloadDimensions": {
+    "contractCounts": [
+      1,
+      8,
+      32
+    ],
+    "independentProjectCounts": [
+      2,
+      8,
+      32
+    ],
+    "repetitions": 5,
+    "timingBoundary": "ArchitecturePolicyProvenanceIndex constructor and Bind only",
+    "policyLoadBoundary": "ArchitecturePolicyDocumentLoader.Load only"
+  },
+  "workloads": [
+    {
+      "ContractCount": 4,
+      "ProjectCount": 2,
+      "ProvenanceNodeCount": 54,
+      "ContractOwnedNodeCount": 25,
+      "LinearPathProbeCount": 216,
+      "IndexPathScanCount": 54,
+      "OwnerBucketLookupCount": 4,
+      "MetadataNodeVisits": 25,
+      "BaselineBindingMedianMilliseconds": 0.2328,
+      "BindingSamplesMilliseconds": [
+        4.1207,
+        0.1636,
+        0.129,
+        0.1263,
+        0.1253
+      ],
+      "BindingSamplesAllocatedBytes": [
+        140784,
+        31360,
+        31360,
+        31360,
+        31360
+      ],
+      "BindingMedianMilliseconds": 0.129,
+      "BindingMedianAllocatedBytes": 31360,
+      "BaselineBindingMedianAllocatedBytes": 46232,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 2144,
+      "BaselinePolicyLoadPhaseShare": 0.03043216816125912,
+      "PolicyLoadSamplesMilliseconds": [
+        7.724,
+        7.8918,
+        7.0259,
+        7.8022,
+        7.0365
+      ],
+      "PolicyLoadMedianMilliseconds": 7.724,
+      "PolicyLoadPhaseShare": 0.016701191092698082,
+      "ExpectedLocalWorkReduction": 2.602409638554217,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0190961557533442,
+      "BindingSpeedupVsBaseline": 1.8046511627906976,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.013755632122979,
+      "MaximumPolicyLoadSpeedup": 1.0313873533773763,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        1280,
+        2984,
+        2984,
+        2984,
+        2984
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 2984,
+      "RetainedIndexOverheadManagedBytesApproximate": 840,
+      "CanonicalProvenanceSha256": "576ffff325c404021bca9d273588906924503f3d36b722497c97fd76901702e8"
+    },
+    {
+      "ContractCount": 4,
+      "ProjectCount": 8,
+      "ProvenanceNodeCount": 60,
+      "ContractOwnedNodeCount": 25,
+      "LinearPathProbeCount": 240,
+      "IndexPathScanCount": 60,
+      "OwnerBucketLookupCount": 4,
+      "MetadataNodeVisits": 25,
+      "BaselineBindingMedianMilliseconds": 0.1403,
+      "BindingSamplesMilliseconds": [
+        3.8976,
+        0.1691,
+        0.1333,
+        0.1297,
+        0.1255
+      ],
+      "BindingSamplesAllocatedBytes": [
+        141120,
+        31696,
+        31696,
+        31696,
+        31696
+      ],
+      "BindingMedianMilliseconds": 0.1333,
+      "BindingMedianAllocatedBytes": 31696,
+      "BaselineBindingMedianAllocatedBytes": 48536,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 2480,
+      "BaselinePolicyLoadPhaseShare": 0.017121657737695715,
+      "PolicyLoadSamplesMilliseconds": [
+        7.4235,
+        7.7617,
+        7.8924,
+        8.0792,
+        7.3022
+      ],
+      "PolicyLoadMedianMilliseconds": 7.7617,
+      "PolicyLoadPhaseShare": 0.017174072690261152,
+      "ExpectedLocalWorkReduction": 2.696629213483146,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0108896841018569,
+      "BindingSpeedupVsBaseline": 1.0525131282820706,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.0008549827171351,
+      "MaximumPolicyLoadSpeedup": 1.017419915569903,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        1616,
+        3320,
+        3320,
+        3320,
+        3320
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 3320,
+      "RetainedIndexOverheadManagedBytesApproximate": 840,
+      "CanonicalProvenanceSha256": "898039ccda2b6cfe59c0deab62ebe66221e8d1a9d0276d81160b39f7ddbe4c1b"
+    },
+    {
+      "ContractCount": 4,
+      "ProjectCount": 32,
+      "ProvenanceNodeCount": 84,
+      "ContractOwnedNodeCount": 25,
+      "LinearPathProbeCount": 336,
+      "IndexPathScanCount": 84,
+      "OwnerBucketLookupCount": 4,
+      "MetadataNodeVisits": 25,
+      "BaselineBindingMedianMilliseconds": 0.2798,
+      "BindingSamplesMilliseconds": [
+        4.3154,
+        0.1711,
+        0.1491,
+        0.1435,
+        0.146
+      ],
+      "BindingSamplesAllocatedBytes": [
+        139224,
+        29800,
+        29800,
+        29800,
+        29800
+      ],
+      "BindingMedianMilliseconds": 0.1491,
+      "BindingMedianAllocatedBytes": 29800,
+      "BaselineBindingMedianAllocatedBytes": 56912,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 2984,
+      "BaselinePolicyLoadPhaseShare": 0.023257747040829897,
+      "PolicyLoadSamplesMilliseconds": [
+        11.2071,
+        11.3019,
+        12.4788,
+        9.7987,
+        9.3287
+      ],
+      "PolicyLoadMedianMilliseconds": 11.2071,
+      "PolicyLoadPhaseShare": 0.013304066172337179,
+      "ExpectedLocalWorkReduction": 2.9734513274336285,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0156779491730654,
+      "BindingSpeedupVsBaseline": 1.8765928906773977,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.010983470171517,
+      "MaximumPolicyLoadSpeedup": 1.023811550048508,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        2120,
+        3824,
+        0,
+        3824,
+        3872
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 3824,
+      "RetainedIndexOverheadManagedBytesApproximate": 840,
+      "CanonicalProvenanceSha256": "9f037dd49cef42df89fc9791eb88124651152efef80a46b241a2302131351798"
+    },
+    {
+      "ContractCount": 11,
+      "ProjectCount": 2,
+      "ProvenanceNodeCount": 96,
+      "ContractOwnedNodeCount": 67,
+      "LinearPathProbeCount": 1056,
+      "IndexPathScanCount": 96,
+      "OwnerBucketLookupCount": 11,
+      "MetadataNodeVisits": 67,
+      "BaselineBindingMedianMilliseconds": 0.2405,
+      "BindingSamplesMilliseconds": [
+        4.1982,
+        0.1969,
+        0.1666,
+        0.1654,
+        0.1758
+      ],
+      "BindingSamplesAllocatedBytes": [
+        146848,
+        37424,
+        37424,
+        37424,
+        37424
+      ],
+      "BindingMedianMilliseconds": 0.1758,
+      "BindingMedianAllocatedBytes": 37424,
+      "BaselineBindingMedianAllocatedBytes": 111120,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 3488,
+      "BaselinePolicyLoadPhaseShare": 0.020038994800693242,
+      "PolicyLoadSamplesMilliseconds": [
+        9.2721,
+        10.6038,
+        8.8243,
+        10.4551,
+        8.7539
+      ],
+      "PolicyLoadMedianMilliseconds": 9.2721,
+      "PolicyLoadPhaseShare": 0.01896010612482609,
+      "ExpectedLocalWorkReduction": 6.068965517241379,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0170220143874986,
+      "BindingSpeedupVsBaseline": 1.3680318543799772,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.005420167715236,
+      "MaximumPolicyLoadSpeedup": 1.0204487675472533,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        3744,
+        5448,
+        5448,
+        5448,
+        5448
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 5448,
+      "RetainedIndexOverheadManagedBytesApproximate": 1960,
+      "CanonicalProvenanceSha256": "b6447562fd23fe96b866f8791920603f6afb63775c796799483c0a2e43207dd7"
+    },
+    {
+      "ContractCount": 11,
+      "ProjectCount": 8,
+      "ProvenanceNodeCount": 102,
+      "ContractOwnedNodeCount": 67,
+      "LinearPathProbeCount": 1122,
+      "IndexPathScanCount": 102,
+      "OwnerBucketLookupCount": 11,
+      "MetadataNodeVisits": 67,
+      "BaselineBindingMedianMilliseconds": 0.2791,
+      "BindingSamplesMilliseconds": [
+        4.1301,
+        0.2247,
+        0.1784,
+        0.1723,
+        0.1729
+      ],
+      "BindingSamplesAllocatedBytes": [
+        146848,
+        37424,
+        37424,
+        37424,
+        37424
+      ],
+      "BindingMedianMilliseconds": 0.1784,
+      "BindingMedianAllocatedBytes": 37424,
+      "BaselineBindingMedianAllocatedBytes": 115776,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 3488,
+      "BaselinePolicyLoadPhaseShare": 0.02514754246069289,
+      "PolicyLoadSamplesMilliseconds": [
+        9.851,
+        10.9715,
+        9.4197,
+        11.4963,
+        9.7378
+      ],
+      "PolicyLoadMedianMilliseconds": 9.851,
+      "PolicyLoadPhaseShare": 0.018109836564815754,
+      "ExpectedLocalWorkReduction": 6.233333333333333,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0215685581537475,
+      "BindingSpeedupVsBaseline": 1.564461883408072,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.0091563767298914,
+      "MaximumPolicyLoadSpeedup": 1.0257962548755013,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        3744,
+        5448,
+        5448,
+        5448,
+        5448
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 5448,
+      "RetainedIndexOverheadManagedBytesApproximate": 1960,
+      "CanonicalProvenanceSha256": "4ecf3bff92acaf61a3ffe02440019a286a93b86b8bb9869531903227e5f83545"
+    },
+    {
+      "ContractCount": 11,
+      "ProjectCount": 32,
+      "ProvenanceNodeCount": 126,
+      "ContractOwnedNodeCount": 67,
+      "LinearPathProbeCount": 1386,
+      "IndexPathScanCount": 126,
+      "OwnerBucketLookupCount": 11,
+      "MetadataNodeVisits": 67,
+      "BaselineBindingMedianMilliseconds": 0.2837,
+      "BindingSamplesMilliseconds": [
+        10.9503,
+        0.3888,
+        0.481,
+        0.2729,
+        0.1898
+      ],
+      "BindingSamplesAllocatedBytes": [
+        147520,
+        38096,
+        38096,
+        38096,
+        38096
+      ],
+      "BindingMedianMilliseconds": 0.3888,
+      "BindingMedianAllocatedBytes": 38096,
+      "BaselineBindingMedianAllocatedBytes": 135072,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 4160,
+      "BaselinePolicyLoadPhaseShare": 0.02249177468585246,
+      "PolicyLoadSamplesMilliseconds": [
+        10.4334,
+        12.2081,
+        10.3433,
+        12.3753,
+        11.105
+      ],
+      "PolicyLoadMedianMilliseconds": 11.105,
+      "PolicyLoadPhaseShare": 0.035011256190905,
+      "ExpectedLocalWorkReduction": 6.794117647058823,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.01955641442023,
+      "BindingSpeedupVsBaseline": 0.7296810699588478,
+      "PolicyLoadEndToEndSpeedupEstimate": 0.9917365118802384,
+      "MaximumPolicyLoadSpeedup": 1.0230092945546563,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        4416,
+        6120,
+        6120,
+        6120,
+        6120
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 6120,
+      "RetainedIndexOverheadManagedBytesApproximate": 1960,
+      "CanonicalProvenanceSha256": "2689dd030a4e0215e7c284fdc55563342e285fb082512fe62034a3e2d100f40b"
+    },
+    {
+      "ContractCount": 35,
+      "ProjectCount": 2,
+      "ProvenanceNodeCount": 240,
+      "ContractOwnedNodeCount": 211,
+      "LinearPathProbeCount": 8400,
+      "IndexPathScanCount": 240,
+      "OwnerBucketLookupCount": 35,
+      "MetadataNodeVisits": 211,
+      "BaselineBindingMedianMilliseconds": 0.9729,
+      "BindingSamplesMilliseconds": [
+        4.478,
+        0.2789,
+        0.2521,
+        0.2458,
+        0.361
+      ],
+      "BindingSamplesAllocatedBytes": [
+        178648,
+        69224,
+        69224,
+        69224,
+        69224
+      ],
+      "BindingMedianMilliseconds": 0.2789,
+      "BindingMedianAllocatedBytes": 69224,
+      "BaselineBindingMedianAllocatedBytes": 622792,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 8696,
+      "BaselinePolicyLoadPhaseShare": 0.06195315783440951,
+      "PolicyLoadSamplesMilliseconds": [
+        14.3615,
+        16.0108,
+        14.2613,
+        15.8398,
+        14.7415
+      ],
+      "PolicyLoadMedianMilliseconds": 14.7415,
+      "PolicyLoadPhaseShare": 0.018919377268256283,
+      "ExpectedLocalWorkReduction": 17.28395061728395,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0619868165904551,
+      "BindingSpeedupVsBaseline": 3.488347077805665,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.0462364588468867,
+      "MaximumPolicyLoadSpeedup": 1.0660448445105186,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        20616,
+        14096,
+        14096,
+        14096,
+        14096
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 14096,
+      "RetainedIndexOverheadManagedBytesApproximate": 5400,
+      "CanonicalProvenanceSha256": "425dede83453181a83be3182e94b450bb418a055789b99206c07f1a1d2a260d3"
+    },
+    {
+      "ContractCount": 35,
+      "ProjectCount": 8,
+      "ProvenanceNodeCount": 246,
+      "ContractOwnedNodeCount": 211,
+      "LinearPathProbeCount": 8610,
+      "IndexPathScanCount": 246,
+      "OwnerBucketLookupCount": 35,
+      "MetadataNodeVisits": 211,
+      "BaselineBindingMedianMilliseconds": 1.0039,
+      "BindingSamplesMilliseconds": [
+        4.3635,
+        0.3131,
+        0.2608,
+        0.2543,
+        0.3003
+      ],
+      "BindingSamplesAllocatedBytes": [
+        178648,
+        69224,
+        69224,
+        69224,
+        69224
+      ],
+      "BindingMedianMilliseconds": 0.3003,
+      "BindingMedianAllocatedBytes": 69224,
+      "BaselineBindingMedianAllocatedBytes": 636664,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 8696,
+      "BaselinePolicyLoadPhaseShare": 0.060609536689327066,
+      "PolicyLoadSamplesMilliseconds": [
+        14.7929,
+        16.2103,
+        21.8907,
+        23.1221,
+        20.9226
+      ],
+      "PolicyLoadMedianMilliseconds": 20.9226,
+      "PolicyLoadPhaseShare": 0.014352900691118695,
+      "ExpectedLocalWorkReduction": 17.5,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0606097473738558,
+      "BindingSpeedupVsBaseline": 3.3429903429903427,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.0443637372476324,
+      "MaximumPolicyLoadSpeedup": 1.0645200681255824,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        12392,
+        14096,
+        14096,
+        14096,
+        14096
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 14096,
+      "RetainedIndexOverheadManagedBytesApproximate": 5400,
+      "CanonicalProvenanceSha256": "2f981213e7576811f0342d627e4062b0c5fc07123d16970787526ba225b2646b"
+    },
+    {
+      "ContractCount": 35,
+      "ProjectCount": 32,
+      "ProvenanceNodeCount": 270,
+      "ContractOwnedNodeCount": 211,
+      "LinearPathProbeCount": 9450,
+      "IndexPathScanCount": 270,
+      "OwnerBucketLookupCount": 35,
+      "MetadataNodeVisits": 211,
+      "BaselineBindingMedianMilliseconds": 0.963,
+      "BindingSamplesMilliseconds": [
+        4.3102,
+        0.3227,
+        0.2696,
+        0.2649,
+        0.2587
+      ],
+      "BindingSamplesAllocatedBytes": [
+        178648,
+        69224,
+        69224,
+        69224,
+        69224
+      ],
+      "BindingMedianMilliseconds": 0.2696,
+      "BindingMedianAllocatedBytes": 69224,
+      "BaselineBindingMedianAllocatedBytes": 692152,
+      "BaselineRetainedIndexMedianManagedBytesApproximate": 8696,
+      "BaselinePolicyLoadPhaseShare": 0.04094231088096118,
+      "PolicyLoadSamplesMilliseconds": [
+        21.946,
+        23.5141,
+        25.6078,
+        25.0651,
+        22.236
+      ],
+      "PolicyLoadMedianMilliseconds": 23.5141,
+      "PolicyLoadPhaseShare": 0.01146546114884261,
+      "ExpectedLocalWorkReduction": 18.313953488372093,
+      "BaselineExpectedPolicyLoadEndToEndSpeedup": 1.0402652676021704,
+      "BindingSpeedupVsBaseline": 3.5719584569732934,
+      "PolicyLoadEndToEndSpeedupEstimate": 1.0303756434125506,
+      "MaximumPolicyLoadSpeedup": 1.0426901440293646,
+      "RetainedIndexSamplesManagedBytesApproximate": [
+        12392,
+        14096,
+        14096,
+        14096,
+        14096
+      ],
+      "RetainedIndexMedianManagedBytesApproximate": 14096,
+      "RetainedIndexOverheadManagedBytesApproximate": 5400,
+      "CanonicalProvenanceSha256": "4190db134bc7e9bc29ffc96456ddaed3d80610e09ffba48753c7e58a7827db97"
+    }
+  ]
+}
