@@ -367,7 +367,7 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
         string sourcePath,
         IReadOnlyList<(string SourcePath, string AssemblyName)> ownershipEntries)
     {
-        List<(string SourcePath, string AssemblyName)> exactMatches = ownershipEntries
+        var exactMatches = ownershipEntries
             .Where(entry => string.Equals(entry.SourcePath, sourcePath, StringComparison.Ordinal))
             .ToList();
         if (exactMatches.Count == 1)
@@ -380,7 +380,7 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
             return null;
         }
 
-        List<(string SourcePath, string AssemblyName)> ancestorMatches = ownershipEntries
+        var ancestorMatches = ownershipEntries
             .Where(entry => IsSameOrDescendantPath(sourcePath, entry.SourcePath))
             .OrderByDescending(entry => entry.SourcePath.Length)
             .ToList();
