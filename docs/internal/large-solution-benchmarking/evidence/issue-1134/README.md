@@ -42,27 +42,27 @@ construction and `Bind`; policy-load timing uses `ArchitecturePolicyDocumentLoad
 
 | Shape | `C / Y / B` | Old path probes | New `Y + C + B` | Binding median before → after captures | Allocated bytes before → after captures | Added retained bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small (`P=2`) | `4 / 54 / 25` | 216 | 83 | 0.2328 → 0.1289 / 0.1258 ms (1.81× / 1.85×) | 46,232 → 31,360 / 31,360 | 840 |
-| Medium (`P=8`) | `11 / 102 / 67` | 1,122 | 180 | 0.2791 → 0.2374 / 0.1752 ms (1.18× / 1.59×) | 115,776 → 37,424 / 43,856 | 1,960 |
-| Large (`P=32`) | `35 / 270 / 211` | 9,450 | 516 | 0.9630 → 0.2917 / 0.2948 ms (3.30× / 3.27×) | 692,152 → 69,224 / 89,480 (90% / 87% lower) | 5,400 |
+| Small (`P=2`) | `4 / 54 / 25` | 216 | 83 | 0.2328 → 0.1660 / 0.1293 ms (1.40× / 1.80×) | 46,232 → 31,360 / 31,360 | 840 |
+| Medium (`P=8`) | `11 / 102 / 67` | 1,122 | 180 | 0.2791 → 0.2753 / 0.1976 ms (1.01× / 1.41×) | 115,776 → 37,424 / 43,856 | 1,960 |
+| Large (`P=32`) | `35 / 270 / 211` | 9,450 | 516 | 0.9630 → 0.3282 / 0.2780 ms (2.93× / 3.46×) | 692,152 → 69,224 / 69,224 (90% lower) | 5,400 |
 
 The largest shape passed the pre-implementation gate in both after captures. Its direct binding
-allocated 602,672–622,928 fewer bytes per invocation (87–90% lower); the additional retained bucket
-storage was 5,400 bytes, below 1% of that allocation reduction. At fixed contract counts, increasing
-`P` and unrelated `Y` did not materially change measured bucket retention: `C=4` measured 840–864
+allocated 622,928 fewer bytes per invocation (90% lower); the additional retained bucket storage
+was 5,400 bytes, below 1% of that allocation reduction. At fixed contract counts, increasing `P`
+and unrelated `Y` did not materially change measured bucket retention: `C=4` measured 840–888
 bytes, `C=11` stayed at 1,960 bytes, and `C=35` stayed at 5,400 bytes.
 
 The deterministic path work fell 18.3× on the largest shape, while wall-clock binding improved
-3.27–3.30×. The smaller timing gain is expected: the operation count removes only the repeated path
+2.93–3.46×. The smaller timing gain is expected: the operation count removes only the repeated path
 comparisons; contract reflection, family mapping, owner binding, and other fixed work remain. The
-measured phase share and local speedup imply a 1.029× policy-load estimate, within the 1.043×
+measured phase share and local speedup imply a 1.028–1.030× policy-load estimate, within the 1.043×
 complete-removal ceiling.
 
-Small and medium timing rows varied between captures. For example, `C=11`, `P=2` measured 0.1799 ms
-in one run and 0.4826 ms in the other, against a 0.2405 ms baseline; `C=11`, `P=8` measured 0.2374
-and 0.1752 ms against a 0.2791 ms baseline. The largest workload remained consistently faster
-across both captures. Keep the deterministic work count as the durable gate and treat these small
-timing differences as environment-dependent.
+Small and medium timing rows varied between captures. For example, `C=11`, `P=8` measured 0.2753
+and 0.1976 ms against a 0.2791 ms baseline, while `C=4`, `P=8` measured 0.1717 and 0.1329 ms
+against a 0.1403 ms baseline. The largest workload remained faster across both captures. Keep the
+deterministic work count as the durable gate and treat these small timing differences as
+environment-dependent.
 
 Peak process memory is unavailable. Retained managed memory is an approximate full-GC heap delta
 while the index is held, compared with the same measurement before the bucket table was added.
