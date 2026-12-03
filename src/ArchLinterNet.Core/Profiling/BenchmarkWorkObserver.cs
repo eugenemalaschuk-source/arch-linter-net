@@ -92,7 +92,6 @@ internal sealed class BenchmarkWorkObserver
     internal long LayerMembershipProbes => Interlocked.Read(ref _layerMembershipProbes);
     internal long CelContextConstructions => Interlocked.Read(ref _celContextConstructions);
     internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
-    internal static long ContractMetadataPathProbes => 0;
     internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
     internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
 
@@ -323,7 +322,6 @@ internal sealed class BenchmarkWorkObserver
         AddIfObserved(values, nameof(LayerMembershipProbes), LayerMembershipProbes);
         AddIfObserved(values, nameof(CelContextConstructions), CelContextConstructions);
         AddIfObserved(values, nameof(ContractMetadataIndexPathScans), ContractMetadataIndexPathScans);
-        AddIfObserved(values, nameof(ContractMetadataPathProbes), ContractMetadataPathProbes);
         AddIfObserved(values, nameof(ContractMetadataNodeVisits), ContractMetadataNodeVisits);
         AddIfObserved(values, nameof(ContractMetadataOwnerBucketLookups), ContractMetadataOwnerBucketLookups);
         return new ReadOnlyDictionary<string, long>(values);

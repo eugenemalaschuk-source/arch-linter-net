@@ -1,8 +1,11 @@
 using System.Reflection;
 using ArchLinterNet.Core.Contracts;
+using ArchLinterNet.Core.Contracts.Families;
 using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using YamlDotNet.Serialization;
 
@@ -50,33 +53,157 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
         BenchmarkWorkloadDefinition definition = CreateWorkload(requestedContractCount, projectCount);
         using BenchmarkMaterializedFixture fixture = BenchmarkFixtureMaterializer.Materialize(definition);
         ArchitectureContractDocument document = new ArchitecturePolicyDocumentLoader().Load(fixture.PolicyPath);
-        IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> expectedNodes = document.Provenance.Nodes;
-        List<string> ownerPaths = ContractOwnerPaths(document);
-        int expectedOwnedNodeVisits = CountOwnedNodes(expectedNodes.Keys, ownerPaths);
-        int nodeCount = expectedNodes.Count;
+        Dictionary<string, ArchitecturePolicySourceLocation> unboundNodes = CreateUnboundNodeSnapshot(
+            document.Provenance.Nodes);
+        ContractMetadataOwner[] owners = ContractMetadataOwners(document).ToArray();
+        Dictionary<string, ArchitecturePolicySourceLocation> expectedNodes = CreateLinearReferenceSnapshot(
+            unboundNodes,
+            owners);
+        string[] ownerPaths = owners.Select(owner => owner.EffectivePath).ToArray();
+        int expectedOwnedNodeVisits = CountOwnedNodes(unboundNodes.Keys, ownerPaths);
+        int nodeCount = unboundNodes.Count;
 
         BenchmarkWorkObserver observer = new();
         var rebound = new ArchitecturePolicyProvenanceIndex(
             document.Provenance.Sources,
-            expectedNodes,
+            unboundNodes,
             document.Provenance.SourceContentIdentities,
             observer);
         rebound.Bind(document);
 
         Assert.Multiple(() =>
         {
-            Assert.That(rebound.Nodes.Keys, Is.EqualTo(expectedNodes.Keys));
-            Assert.That(rebound.Nodes.OrderBy(pair => pair.Key).ToArray(),
-                Is.EqualTo(expectedNodes.OrderBy(pair => pair.Key).ToArray()));
+            Assert.That(rebound.Nodes.Keys, Is.EqualTo(expectedNodes.Keys),
+                "Binding must preserve the provenance node encounter order.");
+            Assert.That(rebound.Nodes.ToArray(), Is.EqualTo(expectedNodes.ToArray()),
+                "Binding must match the independent linear reference for every provenance field.");
             Assert.That(observer.ContractMetadataIndexPathScans, Is.EqualTo(nodeCount));
-            Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(ownerPaths.Count));
+            Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(ownerPaths.Length));
             Assert.That(observer.ContractMetadataNodeVisits, Is.EqualTo(expectedOwnedNodeVisits));
-            Assert.That(BenchmarkWorkObserver.ContractMetadataPathProbes, Is.Zero);
             Assert.That(
                 observer.ContractMetadataIndexPathScans
                 + observer.ContractMetadataOwnerBucketLookups
                 + observer.ContractMetadataNodeVisits,
-                Is.EqualTo(nodeCount + ownerPaths.Count + expectedOwnedNodeVisits));
+                Is.EqualTo(nodeCount + ownerPaths.Length + expectedOwnedNodeVisits));
+        });
+    }
+
+    [Test]
+    public void Bind_MatchesLinearReferenceForImportedFallbackIds()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"provenance-owner-import-{Guid.NewGuid():N}");
+        string rootPath = Path.Combine(directory, "architecture", "root.yml");
+        string fragmentPath = Path.Combine(directory, "architecture", "parts", "rules.yml");
+        Directory.CreateDirectory(Path.GetDirectoryName(rootPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(fragmentPath)!);
+        try
+        {
+            File.WriteAllText(rootPath, """
+                version: 1
+                name: Root
+                imports:
+                  - parts/rules.yml
+                analysis:
+                  target_assemblies: [App]
+                layers:
+                  application:
+                    namespace: App.Application
+                  domain:
+                    namespace: App.Domain
+                contracts:
+                  strict:
+                    - name: Root fallback rule
+                      source: application
+                      forbidden: [domain]
+                """);
+            File.WriteAllText(fragmentPath, """
+                contracts:
+                  strict:
+                    - name: Imported fallback rule
+                      source: application
+                      forbidden: [domain]
+                """);
+
+            ArchitectureContractDocument document = new ArchitecturePolicyDocumentLoader().Load(rootPath);
+            Dictionary<string, ArchitecturePolicySourceLocation> unboundNodes = CreateUnboundNodeSnapshot(
+                document.Provenance.Nodes);
+            ContractMetadataOwner[] owners = ContractMetadataOwners(document).ToArray();
+            Dictionary<string, ArchitecturePolicySourceLocation> expectedNodes = CreateLinearReferenceSnapshot(
+                unboundNodes,
+                owners);
+            var rebound = new ArchitecturePolicyProvenanceIndex(
+                document.Provenance.Sources,
+                unboundNodes,
+                document.Provenance.SourceContentIdentities);
+
+            rebound.Bind(document);
+
+            ArchitectureDependencyContract rootContract = document.Contracts.Strict[0];
+            ArchitectureDependencyContract fragmentContract = document.Contracts.Strict[1];
+            ArchitecturePolicySourceLocation rootLocation = rebound.Nodes["/contracts/strict/0"];
+            ArchitecturePolicySourceLocation fragmentLocation = rebound.Nodes["/contracts/strict/1"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(rebound.Nodes.ToArray(), Is.EqualTo(expectedNodes.ToArray()),
+                    "Imported provenance must match the independent linear reference for every node field.");
+                Assert.That(rootContract.Id, Is.EqualTo("root-fallback-rule"));
+                Assert.That(fragmentContract.Id, Is.EqualTo("imported-fallback-rule"));
+                Assert.That(rootLocation.ContractFamily, Is.EqualTo("dependency"));
+                Assert.That(rootLocation.ContractId, Is.EqualTo("root-fallback-rule"));
+                Assert.That(rootLocation.Role, Is.EqualTo(ArchitecturePolicyDocumentRole.Root));
+                Assert.That(fragmentLocation.ContractFamily, Is.EqualTo("dependency"));
+                Assert.That(fragmentLocation.ContractId, Is.EqualTo("imported-fallback-rule"));
+                Assert.That(fragmentLocation.Role, Is.EqualTo(ArchitecturePolicyDocumentRole.Fragment));
+                Assert.That(fragmentLocation.SourcePath, Is.EqualTo("architecture/parts/rules.yml"));
+                Assert.That(fragmentLocation.Source.ImportChain,
+                    Is.EqualTo(new[] { "architecture/root.yml", "architecture/parts/rules.yml" }));
+                Assert.That(rootLocation.EncounterOrdinal, Is.LessThan(fragmentLocation.EncounterOrdinal));
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public void ContractMetadataFullMapTraversal_IsConfinedToBucketBuild()
+    {
+        string sourcePath = Path.Combine(
+            RepositoryRoot(),
+            "src",
+            "ArchLinterNet.Core",
+            "Contracts",
+            "ArchitecturePolicyProvenanceIndex.cs");
+        CompilationUnitSyntax source = CSharpSyntaxTree.ParseText(File.ReadAllText(sourcePath))
+            .GetCompilationUnitRoot();
+        MemberAccessExpressionSyntax[] directKeyAccesses = source.DescendantNodes()
+            .OfType<MemberAccessExpressionSyntax>()
+            .Where(access => access.Expression.DescendantNodesAndSelf()
+                    .OfType<IdentifierNameSyntax>()
+                    .Any(identifier => identifier.Identifier.ValueText == "_nodes")
+                && (access.Name.Identifier.ValueText is "Keys" or "Values"))
+            .ToArray();
+        string[] fullMapForEachMethods = source.DescendantNodes()
+            .OfType<ForEachStatementSyntax>()
+            .Where(loop => loop.Expression.DescendantNodesAndSelf()
+                .OfType<IdentifierNameSyntax>()
+                .Any(identifier => identifier.Identifier.ValueText == "_nodes"))
+            .Select(loop => loop.Ancestors().OfType<MethodDeclarationSyntax>().First().Identifier.ValueText)
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(directKeyAccesses, Has.Length.EqualTo(1),
+                "The node map's Keys/Values must only be traversed by the instrumented boundary.");
+            Assert.That(directKeyAccesses.Single().Ancestors().OfType<MethodDeclarationSyntax>().First()
+                    .Identifier.ValueText,
+                Is.EqualTo("BuildContractMetadataOwnerBuckets"));
+            Assert.That(fullMapForEachMethods, Is.EqualTo(new[] { "BuildContractMetadataOwnerBuckets" }),
+                "A full-map foreach outside the instrumented boundary could reintroduce a per-contract scan.");
         });
     }
 
@@ -123,9 +250,31 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
             });
     }
 
-    private static List<string> ContractOwnerPaths(ArchitectureContractDocument document)
+    private static Dictionary<string, ArchitecturePolicySourceLocation> CreateUnboundNodeSnapshot(
+        IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> sourceNodes)
     {
-        var result = new List<string>();
+        Dictionary<string, ArchitecturePolicySourceLocation> result = new(StringComparer.Ordinal);
+        foreach ((string path, ArchitecturePolicySourceLocation location) in sourceNodes)
+        {
+            result.Add(path, location with { ContractFamily = null, ContractId = null });
+        }
+
+        return result;
+    }
+
+    private static ContractMetadataOwner[] ContractMetadataOwners(ArchitectureContractDocument document)
+    {
+        Dictionary<object, string> familyByContract = new(ReferenceEqualityComparer.Instance);
+        foreach (ArchitectureContractFamilyBinding binding in ArchitectureContractFamilyBindings.All)
+        {
+            foreach (IArchitectureContract contract in binding.Strict(document.Contracts)
+                         .Concat(binding.Audit(document.Contracts)))
+            {
+                familyByContract[contract] = binding.FamilyId;
+            }
+        }
+
+        List<ContractMetadataOwner> result = new();
         foreach (PropertyInfo property in document.Contracts.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public))
         {
             string? group = property.GetCustomAttribute<YamlMemberAttribute>()?.Alias;
@@ -137,25 +286,74 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
             int index = 0;
             foreach (object? value in values)
             {
-                if (value is IArchitectureContract)
+                if (value is IArchitectureContract contract)
                 {
-                    result.Add(ArchitecturePolicyProvenancePath.AppendIndex(
+                    string effectivePath = ArchitecturePolicyProvenancePath.AppendIndex(
                         ArchitecturePolicyProvenancePath.AppendProperty(
                             ArchitecturePolicyProvenancePath.Property("contracts"), group),
-                        index));
+                        index);
+                    result.Add(new ContractMetadataOwner(
+                        effectivePath,
+                        contract,
+                        familyByContract.GetValueOrDefault(contract, group)));
                 }
 
                 index++;
             }
         }
 
-        return result;
+        return result.ToArray();
+    }
+
+    private static Dictionary<string, ArchitecturePolicySourceLocation> CreateLinearReferenceSnapshot(
+        IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> sourceNodes,
+        IEnumerable<ContractMetadataOwner> owners)
+    {
+        Dictionary<string, ArchitecturePolicySourceLocation> expected = new(sourceNodes, StringComparer.Ordinal);
+        foreach (ContractMetadataOwner owner in owners)
+        {
+            foreach (string path in expected.Keys.ToArray())
+            {
+                if (IsSameOrDescendant(path, owner.EffectivePath))
+                {
+                    expected[path] = expected[path] with
+                    {
+                        ContractFamily = owner.Family,
+                        ContractId = owner.Contract.Id
+                    };
+                }
+            }
+        }
+
+        return expected;
     }
 
     private static int CountOwnedNodes(IEnumerable<string> paths, IEnumerable<string> ownerPaths)
     {
         string[] materializedPaths = paths.ToArray();
         return ownerPaths.Sum(owner => materializedPaths.Count(path =>
-            ArchitecturePolicyProvenancePath.IsSameOrDescendant(path, owner)));
+            IsSameOrDescendant(path, owner)));
     }
+
+    private static bool IsSameOrDescendant(string path, string ownerPath)
+    {
+        return string.Equals(path, ownerPath, StringComparison.Ordinal)
+            || path.StartsWith(ownerPath + "/", StringComparison.Ordinal);
+    }
+
+    private static string RepositoryRoot()
+    {
+        DirectoryInfo? directory = new(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "ArchLinterNet.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("Could not find repository root.");
+    }
+
+    private sealed record ContractMetadataOwner(
+        string EffectivePath,
+        IArchitectureContract Contract,
+        string Family);
 }

@@ -196,7 +196,6 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         Assert.Multiple(() =>
         {
             Assert.That(observer.ContractMetadataIndexPathScans, Is.EqualTo(nodeCount));
-            Assert.That(BenchmarkWorkObserver.ContractMetadataPathProbes, Is.Zero);
             Assert.That(observer.ContractMetadataNodeVisits, Is.EqualTo(ownedNodeCount));
             Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(actualContractCount));
         });

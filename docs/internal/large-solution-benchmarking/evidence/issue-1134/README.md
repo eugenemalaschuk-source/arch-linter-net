@@ -22,9 +22,10 @@ by the SHA-256 values recorded in [after.json](after.json). The two after captur
   and `B` metadata updates: `Y + C + B` entry work, plus path characters and required encounter
   ordering. No process-global cache.
 - **Success gate:** all provenance-node fields and encounter ordering remain identical; deterministic
-  counts are exactly `Y` index scans, `C` bucket lookups, `B` metadata visits, and zero per-contract
-  full-map probes; the largest workload improves the direct binding median by at least 1.25×; and
-  extra retained bytes stay below one baseline binding's allocated bytes and scale with contract-owned
+  counts are exactly `Y` full-map entries scanned while building buckets, `C` bucket lookups, and `B`
+  metadata visits; source-level regression coverage keeps full-map enumeration out of per-contract
+  binding; the largest workload improves the direct binding median by at least 1.25×; and extra
+  retained bytes stay below one baseline binding's allocated bytes and scale with contract-owned
   entries rather than unrelated `Y` growth.
 - **Kill gate:** any provenance mismatch, any full-map scan per contract, failure to reach the largest
   workload timing threshold, or index retention above the measured baseline allocation for that
@@ -69,20 +70,42 @@ while the index is held, compared with the same measurement before the bucket ta
 
 ## Reproduction
 
-At the base revision, apply the instrumentation-only patch and run the explicit baseline capture:
+The instrumentation-only patch is added by this PR, so it is not present at the base revision.
+Start from the PR-head checkout, create a clean detached baseline worktree, and copy the patch from
+the PR checkout into it before applying:
 
 ```powershell
-git apply --check --ignore-space-change --unidiff-zero docs/internal/large-solution-benchmarking/evidence/issue-1134/before-measurement.patch
-git apply --ignore-space-change --unidiff-zero docs/internal/large-solution-benchmarking/evidence/issue-1134/before-measurement.patch
+$repoRoot = (git rev-parse --show-toplevel).Trim()
+$baselineRevision = 'e52f60d417c3e33a5e3c5b72d86dd64a7412eb5d'
+$baselineRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('arch-linter-net-issue-1134-baseline-' + [guid]::NewGuid().ToString('N'))
+$patchSource = Join-Path $repoRoot 'docs/internal/large-solution-benchmarking/evidence/issue-1134/before-measurement.patch'
+$evidenceRelative = 'docs/internal/large-solution-benchmarking/evidence/issue-1134'
+$baselineEvidence = Join-Path $baselineRoot $evidenceRelative
+git worktree add --detach $baselineRoot $baselineRevision
+Copy-Item -LiteralPath $patchSource -Destination (Join-Path $baselineRoot 'before-measurement.patch')
+Push-Location $baselineRoot
+git apply --check --ignore-space-change --unidiff-zero before-measurement.patch
+git apply --ignore-space-change --unidiff-zero before-measurement.patch
+make restore
 dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~CaptureLinearContractMetadataBindingBaseline" --logger "console;verbosity=normal" -- NUnit.ExplicitTests=true
+Pop-Location
+Copy-Item -LiteralPath (Join-Path $baselineEvidence 'before.json') -Destination (Join-Path $repoRoot $evidenceRelative 'before.json')
+git worktree remove --force $baselineRoot
 ```
 
-With the indexed implementation checked out, run either after capture with:
+With the indexed implementation still checked out in the original worktree, run the after capture
+against the transferred baseline file:
 
 ```powershell
+Push-Location $repoRoot
+make restore
 dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~CaptureIndexedContractMetadataBindingEffect" --logger "console;verbosity=normal" -- NUnit.ExplicitTests=true
+Pop-Location
 ```
 
 The explicit measurements reuse `BenchmarkWorkloadGenerator` and
 `BenchmarkFixtureMaterializer` from the #502/#1123 harness. Normal tests verify the same work counts
-and provenance parity without timing assertions.
+and an independent linear-reference provenance snapshot without timing assertions. A source-level
+guard confines full-map enumeration to the instrumented bucket-build pass. `make restore` is shown
+for both worktrees because the capture commands use `--no-restore`; it may be omitted only when that
+worktree already has valid restored assets for the solution.
