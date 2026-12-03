@@ -387,7 +387,7 @@ internal sealed class ArchitectureSourceFileFactTraversal
 
         List<(string SourceRoot, string AssemblyName)> discoveredRoots = projectDiscovery.DiscoveredProjects
             .Where(project => targetAssemblyNames.Contains(project.AssemblyName))
-            .Select(project => (NormalizeRelativePath(GetProjectDirectory(project.Path)), project.AssemblyName))
+            .Select(project => (GetProjectDirectory(project.Path), project.AssemblyName))
             .ToList();
 
         foreach ((string discoveredRoot, string assemblyName) in discoveredRoots)

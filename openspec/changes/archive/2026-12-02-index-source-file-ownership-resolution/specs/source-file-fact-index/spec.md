@@ -1,18 +1,23 @@
 ## ADDED Requirements
 
-### Requirement: Source file assembly ownership resolves exact and nearest path matches
+### Requirement: Source file assembly ownership resolves exact and longest ancestor matches
 
-The system SHALL use ordinal normalized-path matching, prefer a single exact ownership entry, and otherwise consider only the nearest segment-boundary ancestor; `.` represents the repository root.
+The system SHALL use ordinal normalized-path matching, prefer a single exact ownership entry, and otherwise consider all matching segment-boundary ancestors whose normalized path strings have the greatest length; `.` represents the repository root. Equal-length ancestors participate together even when they have different path depths.
 
 #### Scenario: Exact file ownership overrides directory ownership
 
 - **WHEN** a source file has one exact ownership entry and one or more ancestor entries
 - **THEN** the exact entry's assembly owns the source file
 
-#### Scenario: Nearest ancestor owns a file under nested project directories
+#### Scenario: Longest ancestor owns a file under nested project directories
 
 - **WHEN** a source file has no exact ownership entry and multiple ancestor entries with different path depths
 - **THEN** only entries at the longest matching ancestor path determine ownership
+
+#### Scenario: Root and one-character nested roots tie by normalized path length
+
+- **WHEN** ownership entries `.` and `a` both contain source file `a/Example.cs`
+- **THEN** both entries participate in ownership resolution because their normalized path strings have equal length
 
 #### Scenario: Ancestor matching respects path segment boundaries
 
@@ -31,7 +36,7 @@ The system SHALL use ordinal normalized-path matching, prefer a single exact own
 
 ### Requirement: Ambiguous ownership remains unknown
 
-Exact-path entry multiplicity and distinct assemblies at the nearest ancestor determine ambiguity; unresolved ownership SHALL remain unknown instead of selecting an arbitrary assembly.
+Exact-path entry multiplicity and distinct assemblies among the longest matching ancestor paths determine ambiguity; unresolved ownership SHALL remain unknown instead of selecting an arbitrary assembly.
 
 #### Scenario: Multiple exact entries remain ambiguous for the same assembly
 
@@ -43,12 +48,12 @@ Exact-path entry multiplicity and distinct assemblies at the nearest ancestor de
 - **WHEN** more than one ownership entry exactly matches a source file and the entries name different assemblies
 - **THEN** the source file has unknown assembly ownership
 
-#### Scenario: Same-assembly entries at the nearest ancestor resolve to that assembly
+#### Scenario: Same-assembly entries among longest ancestors resolve to that assembly
 
-- **WHEN** the nearest matching ancestor has multiple ownership entries that all name the same assembly
+- **WHEN** all ownership entries among the longest matching ancestor paths name the same assembly
 - **THEN** that assembly owns the source file
 
-#### Scenario: Different assemblies at the nearest ancestor remain ambiguous
+#### Scenario: Different assemblies at equally longest ancestors remain ambiguous
 
-- **WHEN** the nearest matching ancestor has entries naming multiple assemblies
-- **THEN** the source file has unknown assembly ownership, regardless of entries at shorter ancestor paths
+- **WHEN** equally longest matching ancestor paths, including `.` and a one-character segment path, name different assemblies
+- **THEN** the source file has unknown assembly ownership

@@ -23,11 +23,13 @@ internal sealed class ArchitectureSourcePathOwnershipIndex
         {
             foreach ((string sourcePath, string assemblyName) in ownershipEntries)
             {
-                string normalizedPath = NormalizeRelativePath(sourcePath);
-                if (!_ownersByPath.TryGetValue(normalizedPath, out OwnershipBucket? owners))
+                // BuildSourcePathAssemblyOwnership owns the sole normalization boundary. Keeping
+                // the already-normalized key verbatim is important for parity with the baseline
+                // resolver (including significant trailing spaces in a normalized path).
+                if (!_ownersByPath.TryGetValue(sourcePath, out OwnershipBucket? owners))
                 {
                     owners = new OwnershipBucket();
-                    _ownersByPath.Add(normalizedPath, owners);
+                    _ownersByPath.Add(sourcePath, owners);
                 }
 
                 owners.Add(assemblyName);
@@ -84,7 +86,7 @@ internal sealed class ArchitectureSourcePathOwnershipIndex
         }
 
         _benchmarkWorkObserver?.RecordSourceOwnershipDirectoryCacheMiss();
-        string? owner = ResolveNearestAncestor(directoryPath);
+        string? owner = ResolveLongestAncestor(directoryPath);
         // Keep query-path memoization bounded by the owner index size. The index must remain
         // O(P) even when a solution has a distinct directory for every source file.
         if (directoryOwnershipCache.Count < _ownersByPath.Count)
@@ -96,24 +98,55 @@ internal sealed class ArchitectureSourcePathOwnershipIndex
         return owner;
     }
 
-    private string? ResolveNearestAncestor(string directoryPath)
+    private string? ResolveLongestAncestor(string directoryPath)
     {
         string ancestorPath = directoryPath;
+        int longestLength = -1;
+        string? singleOwner = null;
+        bool isAmbiguous = false;
         while (true)
         {
             _benchmarkWorkObserver?.RecordSourceOwnershipAncestorPathProbe();
             if (_ownersByPath.TryGetValue(ancestorPath, out OwnershipBucket? ancestorOwners))
             {
-                return ancestorOwners.AncestorOwner;
+                int pathLength = ancestorPath.Length;
+                if (pathLength > longestLength)
+                {
+                    longestLength = pathLength;
+                    singleOwner = null;
+                    isAmbiguous = false;
+                }
+
+                if (pathLength == longestLength)
+                {
+                    if (!ancestorOwners.TryGetSingleOwner(out string? ancestorOwner))
+                    {
+                        return null;
+                    }
+                    else if (singleOwner is null)
+                    {
+                        singleOwner = ancestorOwner;
+                    }
+                    else if (!_ordinal.Equals(singleOwner, ancestorOwner))
+                    {
+                        isAmbiguous = true;
+                    }
+                }
             }
 
             if (ancestorPath == ".")
             {
-                return null;
+                return isAmbiguous ? null : singleOwner;
             }
 
             int slash = ancestorPath.LastIndexOf('/');
-            ancestorPath = slash > 0 ? ancestorPath[..slash] : ".";
+            string nextAncestorPath = slash > 0 ? ancestorPath[..slash] : ".";
+            if (longestLength > nextAncestorPath.Length)
+            {
+                return isAmbiguous ? null : singleOwner;
+            }
+
+            ancestorPath = nextAncestorPath;
         }
     }
 
@@ -122,9 +155,14 @@ internal sealed class ArchitectureSourcePathOwnershipIndex
         private string? _singleOwner;
 
         internal int EntryCount { get; private set; }
-        internal bool IsAmbiguous { get; private set; }
+        private bool IsAmbiguous { get; set; }
         internal string? SingleOwner => _singleOwner;
-        internal string? AncestorOwner => IsAmbiguous ? null : _singleOwner;
+
+        internal bool TryGetSingleOwner(out string? owner)
+        {
+            owner = IsAmbiguous ? null : _singleOwner;
+            return !IsAmbiguous;
+        }
 
         internal void Add(string assemblyName)
         {
@@ -147,9 +185,4 @@ internal sealed class ArchitectureSourcePathOwnershipIndex
         return slash > 0 ? filePath[..slash] : ".";
     }
 
-    private static string NormalizeRelativePath(string path)
-    {
-        string normalized = path.Replace('\\', '/').Trim().TrimEnd('/');
-        return normalized.Length == 0 ? "." : normalized;
-    }
 }

@@ -31,12 +31,10 @@ internal sealed class BenchmarkWorkObserver
     private long _projectFileParses;
     private long _sourceFactFileParses;
     private long _sourceFactSourceFileReads;
-    private long _sourceOwnershipAncestorCandidatesSorted;
     private long _sourceOwnershipAncestorPathProbes;
     private long _sourceOwnershipDirectoryCacheHits;
     private long _sourceOwnershipDirectoryCacheMisses;
     private long _sourceOwnershipDirectoryCacheStores;
-    private long _sourceOwnershipEntryExaminations;
     private long _sourceOwnershipExactPathProbes;
     private long _sourceOwnershipIndexEntries;
     private long _sourceOwnershipIndexPreparationAllocatedBytes;
@@ -50,13 +48,10 @@ internal sealed class BenchmarkWorkObserver
     internal long ProjectFileParses => Interlocked.Read(ref _projectFileParses);
     internal long SourceFactFileParses => Interlocked.Read(ref _sourceFactFileParses);
     internal long SourceFactSourceFileReads => Interlocked.Read(ref _sourceFactSourceFileReads);
-    internal long SourceOwnershipAncestorCandidatesSorted =>
-        Interlocked.Read(ref _sourceOwnershipAncestorCandidatesSorted);
     internal long SourceOwnershipAncestorPathProbes => Interlocked.Read(ref _sourceOwnershipAncestorPathProbes);
     internal long SourceOwnershipDirectoryCacheHits => Interlocked.Read(ref _sourceOwnershipDirectoryCacheHits);
     internal long SourceOwnershipDirectoryCacheMisses => Interlocked.Read(ref _sourceOwnershipDirectoryCacheMisses);
     internal long SourceOwnershipDirectoryCacheStores => Interlocked.Read(ref _sourceOwnershipDirectoryCacheStores);
-    internal long SourceOwnershipEntryExaminations => Interlocked.Read(ref _sourceOwnershipEntryExaminations);
     internal long SourceOwnershipExactPathProbes => Interlocked.Read(ref _sourceOwnershipExactPathProbes);
     internal long SourceOwnershipIndexEntries => Interlocked.Read(ref _sourceOwnershipIndexEntries);
     internal long SourceOwnershipIndexPreparationAllocatedBytes =>
@@ -114,16 +109,6 @@ internal sealed class BenchmarkWorkObserver
         Interlocked.Increment(ref _sourceOwnershipResolverLookups);
         Interlocked.Add(ref _sourceOwnershipResolutionElapsedTicks, elapsedTicks);
         Interlocked.Add(ref _sourceOwnershipResolverAllocatedBytes, allocatedBytes);
-    }
-
-    internal void RecordSourceOwnershipEntryExamination()
-    {
-        Interlocked.Increment(ref _sourceOwnershipEntryExaminations);
-    }
-
-    internal void RecordSourceOwnershipAncestorCandidatesSorted(long count)
-    {
-        Interlocked.Add(ref _sourceOwnershipAncestorCandidatesSorted, count);
     }
 
     internal void RecordSourceOwnershipIndexEntry()
@@ -279,12 +264,10 @@ internal sealed class BenchmarkWorkObserver
         AddIfObserved(values, nameof(ProjectFileParses), ProjectFileParses);
         AddIfObserved(values, nameof(SourceFactFileParses), SourceFactFileParses);
         AddIfObserved(values, nameof(SourceFactSourceFileReads), SourceFactSourceFileReads);
-        AddIfObserved(values, nameof(SourceOwnershipAncestorCandidatesSorted), SourceOwnershipAncestorCandidatesSorted);
         AddIfObserved(values, nameof(SourceOwnershipAncestorPathProbes), SourceOwnershipAncestorPathProbes);
         AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheHits), SourceOwnershipDirectoryCacheHits);
         AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheMisses), SourceOwnershipDirectoryCacheMisses);
         AddIfObserved(values, nameof(SourceOwnershipDirectoryCacheStores), SourceOwnershipDirectoryCacheStores);
-        AddIfObserved(values, nameof(SourceOwnershipEntryExaminations), SourceOwnershipEntryExaminations);
         AddIfObserved(values, nameof(SourceOwnershipExactPathProbes), SourceOwnershipExactPathProbes);
         AddIfObserved(values, nameof(SourceOwnershipIndexEntries), SourceOwnershipIndexEntries);
         AddIfObserved(values, nameof(SourceOwnershipIndexPreparationAllocatedBytes),

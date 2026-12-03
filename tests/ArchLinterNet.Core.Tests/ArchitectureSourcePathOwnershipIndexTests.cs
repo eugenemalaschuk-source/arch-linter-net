@@ -1,5 +1,5 @@
+using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Execution;
-using ArchLinterNet.Core.IO.Abstractions;
 using ArchLinterNet.Core.Profiling;
 using NUnit.Framework;
 
@@ -124,6 +124,124 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
     }
 
     [Test]
+    public void Resolve_MatchesBaselineResolverAcrossOwnershipCases()
+    {
+        OwnershipCase[] cases =
+        [
+            new("src/App/Owned.cs", [("src/App/Owned.cs", "ExactAssembly")]),
+            new("src/App/Owned.cs", [("src/App/Owned.cs", "ExactAssembly"), ("src/App/Owned.cs", "ExactAssembly")]),
+            new("src/App/Owned.cs", [("src/App", "AppAssembly"), ("src/App", "AppAssembly")]),
+            new("src/App/Owned.cs", [("src", "BroadAssembly"), ("src/App", "AppAssembly")]),
+            new("src/App/Owned.cs", [("src", "FirstAssembly"), ("src/App", "AppAssembly"), ("src/App", "OtherAssembly")]),
+            new("a/Example.cs", [(".", "RootAssembly"), ("a", "NestedAssembly")]),
+            new("a/Example.cs", [(".", "SharedAssembly"), ("a", "SharedAssembly")]),
+            new("a/Example.cs", [(".", "RootAssembly")]),
+            new("src2/App/Owned.cs", [("src", "BroadAssembly")]),
+        ];
+
+        foreach (OwnershipCase testCase in cases)
+        {
+            ArchitectureSourcePathOwnershipIndex index = CreateIndex(testCase.OwnershipEntries);
+            string? actual = index.Resolve(
+                testCase.FilePath,
+                new Dictionary<string, string?>(StringComparer.Ordinal));
+
+            Assert.That(
+                actual,
+                Is.EqualTo(ResolveBaseline(testCase.FilePath, testCase.OwnershipEntries)),
+                testCase.FilePath);
+        }
+    }
+
+    [Test]
+    public void RunSourceScan_ProjectDiscoveryRootAndOneCharacterNestedProjectRemainAmbiguous()
+    {
+        const string RepositoryRoot = "/fake/repo";
+        string rootFile = Path.Combine(RepositoryRoot, ".", "Root.cs");
+        string nestedFile = Path.Combine(RepositoryRoot, ".", "a", "Example.cs");
+        string rootAssembly = typeof(ArchitectureSourceFileFactTraversal).Assembly.GetName().Name!;
+        string nestedAssembly = typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly.GetName().Name!;
+        FakeArchitectureFileSystem fileSystem = new();
+        fileSystem.AddDirectory(RepositoryRoot);
+        fileSystem.AddDirectory(Path.Combine(RepositoryRoot, "."));
+        fileSystem.AddDirectory(Path.Combine(RepositoryRoot, ".", "a"));
+        fileSystem.AddFile(rootFile, "namespace Synthetic; public sealed class Root { }", DateTime.UnixEpoch);
+        fileSystem.AddFile(nestedFile, "namespace Synthetic; public sealed class Example { }", DateTime.UnixEpoch);
+        ProjectDiscoveryResult discovery = new(
+            [rootAssembly, nestedAssembly],
+            [],
+            ["."],
+            [])
+        {
+            DiscoveredProjects =
+            [
+                new ArchitectureDiscoveredProject("Root.csproj", rootAssembly, []),
+                new ArchitectureDiscoveredProject("a/Nested.csproj", nestedAssembly, []),
+            ],
+        };
+
+        ArchitectureSourceFileFactTraversal traversal = new(
+            [typeof(ArchitectureSourceFileFactTraversal).Assembly, typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly],
+            RepositoryRoot,
+            ["."],
+            preprocessorSymbols: null,
+            fileSystem,
+            new ArchitectureSourceFileFactIndex.ProjectOwnership(discovery, SourceRootAssemblyOwnership: null),
+            new ArchitectureSourceFileFactIndex.ConstructionOptions(
+                ProfilingCounters: null,
+                CancellationToken.None,
+                MaxParallelism: 1));
+
+        ArchitectureSourceFileFactTraversal.SourceScanResult result = traversal.RunSourceScan();
+        string[] attributedAssemblies = result.SourceMap.Keys
+            .Select(key => key.AssemblyName)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.SourceFileLineCounts.Keys, Is.EquivalentTo(["Root.cs", "a/Example.cs"]));
+            Assert.That(attributedAssemblies, Is.EquivalentTo([rootAssembly]));
+            Assert.That(result.SourceMap.Values.SelectMany(values => values).Select(value => value.FilePath),
+                Is.EquivalentTo(["Root.cs"]));
+        });
+    }
+
+    [Test]
+    public void RunSourceScan_ExplicitOwnershipRetainsTrailingSpaceAfterSingleNormalization()
+    {
+        const string RepositoryRoot = "/fake/repo";
+        string sourceRoot = Path.Combine(RepositoryRoot, "src");
+        string sourceFile = Path.Combine(sourceRoot, "App ", "Owned.cs");
+        string assemblyName = typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly.GetName().Name!;
+        FakeArchitectureFileSystem fileSystem = new();
+        fileSystem.AddDirectory(sourceRoot);
+        fileSystem.AddFile(sourceFile, "namespace Synthetic; public sealed class Owned { }", DateTime.UnixEpoch);
+
+        ArchitectureSourceFileFactTraversal traversal = new(
+            [typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly],
+            RepositoryRoot,
+            ["src"],
+            preprocessorSymbols: null,
+            fileSystem,
+            new ArchitectureSourceFileFactIndex.ProjectOwnership(
+                ProjectDiscovery: null,
+                SourceRootAssemblyOwnership: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["src/App /"] = assemblyName,
+                }),
+            new ArchitectureSourceFileFactIndex.ConstructionOptions(
+                ProfilingCounters: null,
+                CancellationToken.None,
+                MaxParallelism: 1));
+
+        ArchitectureSourceFileFactTraversal.SourceScanResult result = traversal.RunSourceScan();
+
+        Assert.That(result.SourceMap.Keys.Select(key => key.AssemblyName), Is.EquivalentTo([assemblyName]));
+        Assert.That(result.SourceMap.Values.SelectMany(values => values).Single().FilePath, Is.EqualTo("src/App /Owned.cs"));
+    }
+
+    [Test]
     public void Resolve_AncestorAssemblyNamesAreComparedWithOrdinalCaseSensitivity()
     {
         ArchitectureSourcePathOwnershipIndex index = CreateIndex(
@@ -244,4 +362,56 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
     {
         return new ArchitectureSourcePathOwnershipIndex(ownershipEntries, benchmarkWorkObserver: null);
     }
+
+    private static string? ResolveBaseline(
+        string sourcePath,
+        IReadOnlyList<(string SourcePath, string AssemblyName)> ownershipEntries)
+    {
+        List<(string SourcePath, string AssemblyName)> exactMatches = ownershipEntries
+            .Where(entry => string.Equals(entry.SourcePath, sourcePath, StringComparison.Ordinal))
+            .ToList();
+        if (exactMatches.Count == 1)
+        {
+            return exactMatches[0].AssemblyName;
+        }
+
+        if (exactMatches.Count > 1)
+        {
+            return null;
+        }
+
+        List<(string SourcePath, string AssemblyName)> ancestorMatches = ownershipEntries
+            .Where(entry => IsSameOrDescendantPath(sourcePath, entry.SourcePath))
+            .OrderByDescending(entry => entry.SourcePath.Length)
+            .ToList();
+        if (ancestorMatches.Count == 0)
+        {
+            return null;
+        }
+
+        int longestLength = ancestorMatches[0].SourcePath.Length;
+        string[] owners = ancestorMatches
+            .Where(entry => entry.SourcePath.Length == longestLength)
+            .Select(entry => entry.AssemblyName)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return owners.Length == 1 ? owners[0] : null;
+    }
+
+    private static bool IsSameOrDescendantPath(string path, string ancestor)
+    {
+        if (ancestor == ".")
+        {
+            return true;
+        }
+
+        return string.Equals(path, ancestor, StringComparison.Ordinal)
+            || (path.Length > ancestor.Length
+                && path.StartsWith(ancestor, StringComparison.Ordinal)
+                && path[ancestor.Length] == '/');
+    }
+
+    private sealed record OwnershipCase(
+        string FilePath,
+        IReadOnlyList<(string SourcePath, string AssemblyName)> OwnershipEntries);
 }

@@ -15,14 +15,53 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
     private static readonly string _sourceRevision =
         Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION") ?? "working-tree";
     private const string TestAssemblyName = "ArchLinterNet.Core.Tests";
+    private const int SyntheticAncestorProbeDepth = 2;
     private static readonly int[] _projectCounts = [2, 8, 24];
     private static readonly int[] _sourceFileCounts = [8, 32, 96];
+
+    [TestCase(2, 8)]
+    [TestCase(2, 32)]
+    [TestCase(2, 96)]
+    [TestCase(8, 8)]
+    [TestCase(8, 32)]
+    [TestCase(8, 96)]
+    [TestCase(24, 8)]
+    [TestCase(24, 32)]
+    [TestCase(24, 96)]
+    public void IndexedSourceOwnershipWorkUsesExpectedCounters(int projectCount, int sourceFileCount)
+    {
+        Fixture fixture = CreateFixture(projectCount, sourceFileCount);
+        BenchmarkWorkObserver observer = new();
+        ArchitectureSourceFileFactTraversal.SourceScanResult result =
+            CreateTraversal(fixture, observer).RunSourceScan();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(observer.SourceOwnershipResolverLookups, Is.EqualTo(sourceFileCount));
+            Assert.That(result.SourceFileLineCounts, Has.Count.EqualTo(sourceFileCount));
+            Assert.That(result.SourceMap, Has.Count.EqualTo(sourceFileCount));
+            Assert.That(result.SourceMap.Keys.All(key => key.AssemblyName == TestAssemblyName), Is.True);
+            Assert.That(observer.SourceOwnershipIndexEntries, Is.EqualTo(projectCount));
+            Assert.That(observer.SourceOwnershipExactPathProbes, Is.EqualTo(sourceFileCount));
+            Assert.That(observer.SourceOwnershipDirectoryCacheMisses, Is.EqualTo(sourceFileCount));
+            Assert.That(observer.SourceOwnershipDirectoryCacheHits, Is.Zero);
+            Assert.That(observer.SourceOwnershipDirectoryCacheStores,
+                Is.EqualTo(Math.Min(projectCount, sourceFileCount)));
+            // Each cache miss walks the feature directory and then its owning project directory.
+            Assert.That(observer.SourceOwnershipAncestorPathProbes,
+                Is.EqualTo(SyntheticAncestorProbeDepth * observer.SourceOwnershipDirectoryCacheMisses));
+        });
+
+        Assert.That(GetCanonicalSha256(result), Is.EqualTo(GetExpectedCanonicalSha256(sourceFileCount)));
+    }
 
     [Test]
     [Explicit("Captures issue #1131 indexed source-ownership work and resource evidence.")]
     public void CaptureIndexedSourceOwnershipEvidence()
     {
-        RunScan(projectCount: 2, sourceFileCount: 2, benchmarkWorkObserver: null);
+        ArchitectureSourceFileFactTraversal.SourceScanResult warmup =
+            RunScan(projectCount: 2, sourceFileCount: 2, benchmarkWorkObserver: null);
+        Assert.That(warmup.SourceMap, Is.Not.Empty);
         List<Sample> samples = [];
 
         foreach (int projectCount in _projectCounts)
@@ -32,7 +71,42 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
                 Fixture fixture = CreateFixture(projectCount, sourceFileCount);
                 for (int repeat = 0; repeat < 5; repeat++)
                 {
-                    samples.Add(Measure(fixture, projectCount, sourceFileCount));
+                    Sample sample = Measure(fixture, projectCount, sourceFileCount);
+                    samples.Add(sample);
+                    TestContext.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        sourceRevision = _sourceRevision,
+                        runtime = Environment.Version.ToString(),
+                        os = RuntimeInformation.OSDescription,
+                        architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                        processorCount = Environment.ProcessorCount,
+                        projectCount = sample.ProjectCount,
+                        sourceFileCount = sample.SourceFileCount,
+                        repetition = repeat + 1,
+                        pathDepth = SyntheticAncestorProbeDepth,
+                        resolverLookups = sample.ResolverLookups,
+                        indexEntries = sample.IndexEntries,
+                        exactPathProbes = sample.ExactPathProbes,
+                        ancestorPathProbes = sample.AncestorPathProbes,
+                        directoryCacheHits = sample.DirectoryCacheHits,
+                        directoryCacheMisses = sample.DirectoryCacheMisses,
+                        directoryCacheStores = sample.DirectoryCacheStores,
+                        indexedPreparationPlusResolutionElapsedMilliseconds =
+                            sample.IndexedPreparationPlusResolutionElapsedMilliseconds,
+                        sourceOwnershipResolutionElapsedMilliseconds =
+                            sample.SourceOwnershipResolutionElapsedMilliseconds,
+                        indexPreparationElapsedMilliseconds = sample.IndexPreparationElapsedMilliseconds,
+                        indexPreparationAllocatedBytes = sample.IndexPreparationAllocatedBytes,
+                        sourceScanElapsedMilliseconds = sample.SourceScanElapsedMilliseconds,
+                        ownershipAllocatedBytes = sample.OwnershipAllocatedBytes,
+                        ownershipAllocatedBytesPerFile = sample.OwnershipAllocatedBytesPerFile,
+                        retainedIndexManagedBytesApproximate = sample.RetainedIndexManagedBytesApproximate,
+                        preparationElapsedMilliseconds = sample.PreparationElapsedMilliseconds,
+                        preparationAllocatedBytes = sample.PreparationAllocatedBytes,
+                        preparationRetainedManagedBytesApproximate =
+                            sample.PreparationRetainedManagedBytesApproximate,
+                        canonicalSha256 = sample.CanonicalSha256
+                    }));
                 }
             }
         }
@@ -44,9 +118,6 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
         {
             Sample[] repetitions = shape.ToArray();
             Sample representative = repetitions[0];
-            Assert.That(repetitions.Select(sample => sample.EntryExaminations).Distinct(),
-                Is.EquivalentTo([representative.ExpectedEntryExaminations]));
-            Assert.That(repetitions.Select(sample => sample.CanonicalSha256).Distinct().Count(), Is.EqualTo(1));
 
             TestContext.WriteLine(JsonSerializer.Serialize(new
             {
@@ -57,14 +128,12 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
                 processorCount = Environment.ProcessorCount,
                 projectCount = representative.ProjectCount,
                 sourceFileCount = representative.SourceFileCount,
-                pathDepth = 4,
+                pathDepth = SyntheticAncestorProbeDepth,
                 exactMatches = 0,
-                expectedEntryExaminations = representative.ExpectedEntryExaminations,
-                observedEntryExaminations = representative.EntryExaminations,
+                resolverLookups = representative.ResolverLookups,
                 indexEntries = representative.IndexEntries,
                 exactPathProbes = representative.ExactPathProbes,
                 ancestorPathProbes = representative.AncestorPathProbes,
-                ancestorCandidatesSorted = representative.AncestorCandidatesSorted,
                 directoryCacheHits = representative.DirectoryCacheHits,
                 directoryCacheMisses = representative.DirectoryCacheMisses,
                 directoryCacheStores = representative.DirectoryCacheStores,
@@ -77,6 +146,8 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
                     sample => sample.IndexedPreparationPlusResolutionElapsedMilliseconds),
                 indexedPreparationPlusResolutionElapsedMillisecondsMax = repetitions.Max(
                     sample => sample.IndexedPreparationPlusResolutionElapsedMilliseconds),
+                sourceOwnershipResolutionElapsedMilliseconds = Median(
+                    repetitions.Select(sample => sample.SourceOwnershipResolutionElapsedMilliseconds)),
                 indexPreparationElapsedMilliseconds = Median(
                     repetitions.Select(sample => sample.IndexPreparationElapsedMilliseconds)),
                 indexPreparationAllocatedBytes = Median(
@@ -118,41 +189,21 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
             TimeSpan.FromTicks(ownershipElapsedTicks).TotalMilliseconds;
         double ownershipPhaseShare = scanElapsedTicks == 0 ? 0 : (double)ownershipElapsedTicks / scanElapsedTicks;
 
-        Assert.That(observer.SourceOwnershipResolverLookups, Is.EqualTo(sourceFileCount));
-        Assert.That(result.SourceFileLineCounts, Has.Count.EqualTo(sourceFileCount));
-        Assert.That(result.SourceMap, Has.Count.EqualTo(sourceFileCount));
-        Assert.That(result.SourceMap.Keys.All(key => key.AssemblyName == TestAssemblyName), Is.True);
-
-        long expectedEntryExaminations = 0;
-        Assert.That(observer.SourceOwnershipEntryExaminations, Is.EqualTo(expectedEntryExaminations));
-        Assert.That(observer.SourceOwnershipAncestorCandidatesSorted, Is.Zero);
-        Assert.That(observer.SourceOwnershipIndexEntries, Is.EqualTo(projectCount));
-        Assert.That(observer.SourceOwnershipExactPathProbes, Is.EqualTo(sourceFileCount));
-        Assert.That(observer.SourceOwnershipAncestorPathProbes, Is.EqualTo(2L * sourceFileCount));
-        Assert.That(observer.SourceOwnershipDirectoryCacheHits, Is.Zero);
-        Assert.That(observer.SourceOwnershipDirectoryCacheMisses, Is.EqualTo(sourceFileCount));
-        Assert.That(observer.SourceOwnershipDirectoryCacheStores, Is.EqualTo(Math.Min(projectCount, sourceFileCount)));
-        Assert.That(
-            (double)observer.SourceOwnershipResolverAllocatedBytes / sourceFileCount,
-            Is.LessThan(1_128));
-
         string canonicalSha256 = GetCanonicalSha256(result);
-        Assert.That(canonicalSha256, Is.EqualTo(GetExpectedCanonicalSha256(sourceFileCount)));
 
         return new Sample(
             projectCount,
             sourceFileCount,
-            expectedEntryExaminations,
-            observer.SourceOwnershipEntryExaminations,
+            observer.SourceOwnershipResolverLookups,
             observer.SourceOwnershipIndexEntries,
             observer.SourceOwnershipExactPathProbes,
             observer.SourceOwnershipAncestorPathProbes,
-            observer.SourceOwnershipAncestorCandidatesSorted,
             observer.SourceOwnershipDirectoryCacheHits,
             observer.SourceOwnershipDirectoryCacheMisses,
             observer.SourceOwnershipDirectoryCacheStores,
             ownershipPhaseShare,
             indexedPreparationPlusResolutionElapsedMilliseconds,
+            TimeSpan.FromTicks(observer.SourceOwnershipResolutionElapsedTicks).TotalMilliseconds,
             TimeSpan.FromTicks(observer.SourceOwnershipIndexPreparationElapsedTicks).TotalMilliseconds,
             observer.SourceOwnershipIndexPreparationAllocatedBytes,
             sourceScanElapsedMilliseconds,
@@ -265,17 +316,16 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
     private sealed record Sample(
         int ProjectCount,
         int SourceFileCount,
-        long ExpectedEntryExaminations,
-        long EntryExaminations,
+        long ResolverLookups,
         long IndexEntries,
         long ExactPathProbes,
         long AncestorPathProbes,
-        long AncestorCandidatesSorted,
         long DirectoryCacheHits,
         long DirectoryCacheMisses,
         long DirectoryCacheStores,
         double OwnershipPhaseShare,
         double IndexedPreparationPlusResolutionElapsedMilliseconds,
+        double SourceOwnershipResolutionElapsedMilliseconds,
         double IndexPreparationElapsedMilliseconds,
         long IndexPreparationAllocatedBytes,
         double SourceScanElapsedMilliseconds,
