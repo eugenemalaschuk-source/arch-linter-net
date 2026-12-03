@@ -180,23 +180,34 @@ internal sealed class StructuredReportRenderer
         string result = _runtime.FormatResultAsSarif(
             mode, outcome.Violations, outcome.Cycles, outcome.CycleFindings, outcome.PreflightDiagnostics,
             outcome.CoverageSummaries, outcome.SourceExpansion, outcome.SubtractiveMatcherParticipation, cancellationToken);
-        result = AddImportedDiagnosticsToSarif(result, outcome.ImportedDiagnosticFindings, cancellationToken);
-        result = AddCanonicalAnnotationDiagnosticsToSarif(result, outcome.CanonicalAnnotationDiagnostics, cancellationToken);
+        bool hasAnnotations = outcome.CanonicalAnnotationDiagnostics.Count > 0;
+        bool hasApplicability = outcome.ApplicabilityProjection is not null;
+        SarifRuleRegistry? registry = null;
+        if (outcome.ImportedDiagnosticFindings.Count > 0)
+        {
+            registry = new SarifRuleRegistry();
+            result = AddImportedDiagnosticsToSarif(result, outcome.ImportedDiagnosticFindings, registry,
+                finalizeRules: !hasAnnotations && !hasApplicability, cancellationToken);
+        }
+
+        if (hasAnnotations)
+        {
+            registry ??= new SarifRuleRegistry();
+            result = AddCanonicalAnnotationDiagnosticsToSarif(result, outcome.CanonicalAnnotationDiagnostics, registry,
+                finalizeRules: !hasApplicability, cancellationToken);
+        }
 
         return ReportApplicabilityRenderer.AddAssessmentCompletionToSarif(
-            result, outcome.AssessmentCompletionEvidence, outcome.ApplicabilityProjection);
+            result, outcome.AssessmentCompletionEvidence, outcome.ApplicabilityProjection, registry, cancellationToken);
     }
 
     private static string AddCanonicalAnnotationDiagnosticsToSarif(
         string json,
         IReadOnlyCollection<ArchitectureCanonicalAnnotationDiagnostic> diagnostics,
+        SarifRuleRegistry registry,
+        bool finalizeRules,
         CancellationToken cancellationToken)
     {
-        if (diagnostics.Count == 0)
-        {
-            return json;
-        }
-
         JsonNode document = JsonNode.Parse(json)
             ?? throw new InvalidOperationException("The SARIF report was empty.");
         JsonObject run = document["runs"]?.AsArray().FirstOrDefault()?.AsObject()
@@ -207,6 +218,7 @@ internal sealed class StructuredReportRenderer
             ?? throw new InvalidOperationException("The SARIF report contained no tool driver.");
         JsonArray rules = driver["rules"]?.AsArray() ?? new JsonArray();
         driver["rules"] = rules;
+        registry.Seed(rules, cancellationToken);
 
         foreach (ArchitectureCanonicalAnnotationDiagnostic diagnostic in diagnostics
                      .OrderBy(value => value.Subject, StringComparer.Ordinal)
@@ -214,17 +226,7 @@ internal sealed class StructuredReportRenderer
         {
             cancellationToken.ThrowIfCancellationRequested();
             string ruleId = "canonical-annotation:" + diagnostic.Code;
-            int ruleIndex = rules.Select((rule, index) => (rule, index))
-                .FirstOrDefault(pair => string.Equals(pair.rule?["id"]?.GetValue<string>(), ruleId, StringComparison.Ordinal), (null, -1)).index;
-            if (ruleIndex < 0)
-            {
-                ruleIndex = rules.Count;
-                rules.Add(new JsonObject
-                {
-                    ["id"] = ruleId,
-                    ["shortDescription"] = new JsonObject { ["text"] = diagnostic.Code }
-                });
-            }
+            int ruleIndex = registry.Register(rules, ruleId, diagnostic.Code);
 
             results.Add(new JsonObject
             {
@@ -242,6 +244,11 @@ internal sealed class StructuredReportRenderer
             });
         }
 
+        if (finalizeRules)
+        {
+            registry.SortAndRemap(rules, results, cancellationToken);
+        }
+
         return document.ToJsonString();
     }
 
@@ -250,13 +257,12 @@ internal sealed class StructuredReportRenderer
     // and rules, then merges them into the existing run the same way AddApplicabilityFindingsToSarifRun
     // merges applicability results — never hand-building an imported diagnostic's SARIF shape here.
     private string AddImportedDiagnosticsToSarif(
-        string json, IReadOnlyList<ArchitectureFinding> findings, CancellationToken cancellationToken)
+        string json,
+        IReadOnlyList<ArchitectureFinding> findings,
+        SarifRuleRegistry registry,
+        bool finalizeRules,
+        CancellationToken cancellationToken)
     {
-        if (findings.Count == 0)
-        {
-            return json;
-        }
-
         JsonNode document = JsonNode.Parse(json)
             ?? throw new InvalidOperationException("The validation SARIF report was empty.");
         if (document is not JsonObject payload)
@@ -292,7 +298,8 @@ internal sealed class StructuredReportRenderer
             as JsonArray ?? new JsonArray();
 
         NamespaceImportedRuleIds(importedResults, importedRules);
-        MergeImportedDiagnosticsIntoRun((JsonObject)runs[0]!, importedResults, importedRules);
+        MergeImportedDiagnosticsIntoRun(
+            (JsonObject)runs[0]!, importedResults, importedRules, registry, finalizeRules, cancellationToken);
         return payload.ToJsonString();
     }
 
@@ -318,46 +325,46 @@ internal sealed class StructuredReportRenderer
     }
 
     private static void MergeImportedDiagnosticsIntoRun(
-        JsonObject run, JsonArray importedResults, JsonArray importedRules)
+        JsonObject run,
+        JsonArray importedResults,
+        JsonArray importedRules,
+        SarifRuleRegistry registry,
+        bool finalizeRules,
+        CancellationToken cancellationToken)
     {
         JsonArray results = run[ResultsPropertyName] as JsonArray ?? new JsonArray();
         run[ResultsPropertyName] = results;
-        foreach (JsonNode? result in importedResults.ToArray())
-        {
-            results.Add(result?.DeepClone());
-        }
 
         JsonObject tool = run["tool"] as JsonObject ?? new JsonObject();
         run["tool"] = tool;
         JsonObject driver = tool[DriverPropertyName] as JsonObject ?? new JsonObject();
         tool[DriverPropertyName] = driver;
         JsonArray rules = driver[RulesPropertyName] as JsonArray ?? new JsonArray();
+        driver[RulesPropertyName] = rules;
+        registry.Seed(rules, cancellationToken);
 
-        foreach (JsonNode? rule in importedRules)
+        foreach (JsonObject descriptor in importedRules.OfType<JsonObject>())
         {
-            if (rule is not JsonObject ruleObject)
-            {
-                continue;
-            }
-
-            string? ruleId = ruleObject["id"]?.GetValue<string>();
-            bool alreadyPresent = rules.OfType<JsonObject>()
-                .Any(existing => string.Equals(existing["id"]?.GetValue<string>(), ruleId, StringComparison.Ordinal));
-            if (!alreadyPresent)
-            {
-                rules.Add(rule.DeepClone());
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            registry.RegisterImported(rules, descriptor);
         }
 
-        JsonArray orderedRules = new();
-        foreach (JsonNode? rule in rules
-            .OfType<JsonObject>()
-            .OrderBy(rule => rule["id"]?.GetValue<string>(), StringComparer.Ordinal))
+        foreach (JsonNode? result in importedResults)
         {
-            orderedRules.Add(rule.DeepClone());
+            cancellationToken.ThrowIfCancellationRequested();
+            JsonNode? mergedResult = result?.DeepClone();
+            if (mergedResult is JsonObject importedResult)
+            {
+                registry.RebaseImportedIndex(importedResult);
+            }
+
+            results.Add(mergedResult);
         }
 
-        driver[RulesPropertyName] = orderedRules;
+        if (finalizeRules)
+        {
+            registry.SortAndRemap(rules, results, cancellationToken);
+        }
     }
 
 
