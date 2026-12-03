@@ -3,6 +3,7 @@ namespace ArchLinterNet.Core.Contracts.PolicyImports;
 internal static class ArchitecturePolicyProvenancePath
 {
     public const string Root = "";
+    private const string ContractsPrefix = "/contracts/";
 
     public static string Property(string property) => AppendProperty(Root, property);
 
@@ -43,7 +44,6 @@ internal static class ArchitecturePolicyProvenancePath
 
     public static bool TryGetContractGroup(string path, out string group)
     {
-        const string ContractsPrefix = "/contracts/";
         string normalized = Normalize(path);
         if (!normalized.StartsWith(ContractsPrefix, StringComparison.Ordinal))
         {
@@ -59,6 +59,37 @@ internal static class ArchitecturePolicyProvenancePath
         }
 
         group = Unescape(segments[0]);
+        return true;
+    }
+
+    internal static bool TryGetContractOwnerPrefix(string path, out ReadOnlySpan<char> prefix)
+    {
+        prefix = default;
+        if (!path.StartsWith(ContractsPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // JSON Pointer escapes slashes in property names, so raw slashes only separate segments.
+        int groupLength = path.AsSpan(ContractsPrefix.Length).IndexOf('/');
+        if (groupLength <= 0)
+        {
+            return false;
+        }
+
+        int indexStart = ContractsPrefix.Length + groupLength + 1;
+        ReadOnlySpan<char> indexAndDescendants = path.AsSpan(indexStart);
+        int indexLength = indexAndDescendants.IndexOf('/');
+        ReadOnlySpan<char> index = indexLength < 0
+            ? indexAndDescendants
+            : indexAndDescendants[..indexLength];
+        if (index.IsEmpty || (index.Length > 1 && index[0] == '0')
+            || index.ContainsAnyExceptInRange('0', '9'))
+        {
+            return false;
+        }
+
+        prefix = path.AsSpan(0, indexStart + index.Length);
         return true;
     }
 

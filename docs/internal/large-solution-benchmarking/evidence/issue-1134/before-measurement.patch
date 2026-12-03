@@ -1,0 +1,413 @@
+diff --git a/src/ArchLinterNet.Core/Contracts/ArchitecturePolicyProvenanceIndex.cs b/src/ArchLinterNet.Core/Contracts/ArchitecturePolicyProvenanceIndex.cs
+index 371b107..b607f0e 100644
+--- a/src/ArchLinterNet.Core/Contracts/ArchitecturePolicyProvenanceIndex.cs
++++ b/src/ArchLinterNet.Core/Contracts/ArchitecturePolicyProvenanceIndex.cs
+@@ -5,0 +6 @@ using ArchLinterNet.Core.Model;
++using ArchLinterNet.Core.Profiling;
+@@ -19,0 +21 @@ public sealed class ArchitecturePolicyProvenanceIndex
++    private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
+@@ -25 +27,2 @@ public sealed class ArchitecturePolicyProvenanceIndex
+-        IReadOnlyList<ArchitectureLoadedTextIdentity>? sourceContentIdentities = null)
++        IReadOnlyList<ArchitectureLoadedTextIdentity>? sourceContentIdentities = null,
++        BenchmarkWorkObserver? benchmarkWorkObserver = null)
+@@ -29,0 +33 @@ public sealed class ArchitecturePolicyProvenanceIndex
++        _benchmarkWorkObserver = benchmarkWorkObserver;
+@@ -483 +487,5 @@ public sealed class ArchitecturePolicyProvenanceIndex
+-            .Where(path => ArchitecturePolicyProvenancePath.IsSameOrDescendant(path, prefix))
++            .Where(path =>
++            {
++                _benchmarkWorkObserver?.RecordContractMetadataPathProbe();
++                return ArchitecturePolicyProvenancePath.IsSameOrDescendant(path, prefix);
++            })
+@@ -486,0 +495 @@ public sealed class ArchitecturePolicyProvenanceIndex
++            _benchmarkWorkObserver?.RecordContractMetadataNodeVisit();
+diff --git a/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs b/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
+index fd7c699..4c10d8f 100644
+--- a/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
++++ b/src/ArchLinterNet.Core/Profiling/BenchmarkWorkObserver.cs
+@@ -12,0 +13,4 @@ internal sealed class BenchmarkWorkObserver
++    private long _contractMetadataIndexPathScans;
++    private long _contractMetadataPathProbes;
++    private long _contractMetadataNodeVisits;
++    private long _contractMetadataOwnerBucketLookups;
+@@ -90,0 +95,4 @@ internal sealed class BenchmarkWorkObserver
++    internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
++    internal long ContractMetadataPathProbes => Interlocked.Read(ref _contractMetadataPathProbes);
++    internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
++    internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
+@@ -255,0 +264,20 @@ internal sealed class BenchmarkWorkObserver
++    internal void RecordContractMetadataIndexPathScan()
++    {
++        Interlocked.Increment(ref _contractMetadataIndexPathScans);
++    }
++
++    internal void RecordContractMetadataPathProbe()
++    {
++        Interlocked.Increment(ref _contractMetadataPathProbes);
++    }
++
++    internal void RecordContractMetadataNodeVisit()
++    {
++        Interlocked.Increment(ref _contractMetadataNodeVisits);
++    }
++
++    internal void RecordContractMetadataOwnerBucketLookup()
++    {
++        Interlocked.Increment(ref _contractMetadataOwnerBucketLookups);
++    }
++
+@@ -302,0 +331,4 @@ internal sealed class BenchmarkWorkObserver
++        AddIfObserved(values, nameof(ContractMetadataIndexPathScans), ContractMetadataIndexPathScans);
++        AddIfObserved(values, nameof(ContractMetadataPathProbes), ContractMetadataPathProbes);
++        AddIfObserved(values, nameof(ContractMetadataNodeVisits), ContractMetadataNodeVisits);
++        AddIfObserved(values, nameof(ContractMetadataOwnerBucketLookups), ContractMetadataOwnerBucketLookups);
+diff --git a/tests/ArchLinterNet.Core.Tests/Benchmarking/ContractProvenanceOwnerIndexBenchmarkHarness.cs b/tests/ArchLinterNet.Core.Tests/Benchmarking/ContractProvenanceOwnerIndexBenchmarkHarness.cs
+new file mode 100644
+index 0000000..644f1d0
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/Benchmarking/ContractProvenanceOwnerIndexBenchmarkHarness.cs
+@@ -0,0 +1,344 @@
++using System.Diagnostics;
++using System.Globalization;
++using System.Reflection;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.Json;
++using ArchLinterNet.Core.Contracts;
++using ArchLinterNet.Core.Contracts.PolicyImports;
++using ArchLinterNet.Core.Model;
++using ArchLinterNet.Core.Profiling;
++using ArchLinterNet.Core.Resolution;
++using NUnit.Framework;
++using YamlDotNet.Serialization;
++
++namespace ArchLinterNet.Core.Tests.Benchmarking;
++
++[TestFixture]
++[NonParallelizable]
++public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
++{
++    private static readonly int[] _contractCounts = [1, 8, 32];
++    private static readonly int[] _projectCounts = [2, 8, 32];
++    private const int Repetitions = 5;
++
++    [Test]
++    [Explicit("Captures the unindexed #1134 baseline with the #502 workload generator.")]
++    public void CaptureLinearContractMetadataBindingBaseline()
++    {
++        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
++        string sourceRevision = ReadSourceRevision(repositoryRoot);
++        var workloadResults = new List<WorkloadResult>();
++
++        foreach (int contractCount in _contractCounts)
++        {
++            foreach (int projectCount in _projectCounts)
++            {
++                workloadResults.Add(CaptureWorkload(contractCount, projectCount));
++            }
++        }
++
++        string directory = Path.Combine(
++            repositoryRoot,
++            "docs",
++            "internal",
++            "large-solution-benchmarking",
++            "evidence",
++            "issue-1134");
++        Directory.CreateDirectory(directory);
++        string outputPath = Path.Combine(directory, "before.json");
++        var evidence = new
++        {
++            schemaVersion = "issue-1134-owner-binding-evidence/v1",
++            captureStage = "before",
++            sourceRevision,
++            runtime = Environment.Version.ToString(),
++            os = RuntimeInformation.OSDescription,
++            architecture = RuntimeInformation.ProcessArchitecture.ToString(),
++            processorCount = Environment.ProcessorCount,
++            workloadDimensions = new
++            {
++                contractCounts = _contractCounts,
++                independentProjectCounts = _projectCounts,
++                repetitions = Repetitions,
++                timingBoundary = "ArchitecturePolicyProvenanceIndex constructor and Bind only",
++                policyLoadBoundary = "ArchitecturePolicyDocumentLoader.Load only"
++            },
++            workloads = workloadResults
++        };
++        File.WriteAllText(outputPath, JsonSerializer.Serialize(evidence, new JsonSerializerOptions
++        {
++            WriteIndented = true
++        }));
++
++        TestContext.WriteLine($"Captured baseline evidence: {outputPath}");
++        TestContext.WriteLine(JsonSerializer.Serialize(workloadResults.Select(result => new
++        {
++            result.ContractCount,
++            result.ProjectCount,
++            result.ProvenanceNodeCount,
++            result.ContractOwnedNodeCount,
++            result.LinearPathProbeCount,
++            result.MetadataNodeVisits,
++            result.BindingMedianMilliseconds,
++            result.BindingMedianAllocatedBytes,
++            result.PolicyLoadMedianMilliseconds,
++            result.PolicyLoadPhaseShare,
++            result.ExpectedLocalWorkReduction,
++            result.PolicyLoadEndToEndSpeedupEstimate,
++            result.RetainedIndexMedianManagedBytesApproximate,
++            result.CanonicalProvenanceSha256
++        })));
++    }
++
++    private static WorkloadResult CaptureWorkload(int contractCount, int projectCount)
++    {
++        BenchmarkWorkloadDefinition definition = BenchmarkWorkloadGenerator.Create(
++            $"synthetic-provenance-contracts-{contractCount}-projects-{projectCount}",
++            BenchmarkTopologyShape.Linear,
++            new BenchmarkDimensionSet
++            {
++                ProjectCount = projectCount,
++                TypesPerProject = 1,
++                SourceFilesPerProject = 1,
++                ReferencesPerProject = 0,
++                LayerCount = 2,
++                SelectorPredicateTermsPerLayer = 1,
++                ContractsPerWorkload = contractCount,
++                SourceRootCount = 1
++            });
++        using BenchmarkMaterializedFixture fixture = BenchmarkFixtureMaterializer.Materialize(definition);
++        ArchitecturePolicyDocumentLoader loader = new();
++
++        ArchitectureContractDocument document = Load(loader, fixture.PolicyPath, out _);
++        IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> expectedNodes = document.Provenance.Nodes;
++        string expectedDigest = CanonicalProvenanceSha256(expectedNodes);
++        int actualContractCount = GetContractEntries(document).Count;
++        int nodeCount = expectedNodes.Count;
++        int ownedNodeCount = CountContractOwnedNodes(document);
++        long baselinePathProbes = checked((long)actualContractCount * nodeCount);
++
++        double[] policyLoadSamples = new double[Repetitions];
++        for (int repeat = 0; repeat < Repetitions; repeat++)
++        {
++            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
++            long start = Stopwatch.GetTimestamp();
++            _ = loader.Load(fixture.PolicyPath);
++            policyLoadSamples[repeat] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++        }
++
++        double[] bindingSamples = new double[Repetitions];
++        long[] bindingAllocatedBytes = new long[Repetitions];
++        for (int repeat = 0; repeat < Repetitions; repeat++)
++        {
++            (ArchitecturePolicyProvenanceIndex provenance, double elapsed, long allocatedBytes, _) =
++                MeasureBinding(document, benchmarkWorkObserver: null);
++            bindingSamples[repeat] = elapsed;
++            bindingAllocatedBytes[repeat] = allocatedBytes;
++            Assert.That(CanonicalProvenanceSha256(provenance.Nodes), Is.EqualTo(expectedDigest));
++        }
++
++        BenchmarkWorkObserver observer = new();
++        (ArchitecturePolicyProvenanceIndex observedProvenance, _, _, _) = MeasureBinding(document, observer);
++        Assert.That(CanonicalProvenanceSha256(observedProvenance.Nodes), Is.EqualTo(expectedDigest));
++        Assert.Multiple(() =>
++        {
++            Assert.That(observer.ContractMetadataIndexPathScans, Is.Zero);
++            Assert.That(observer.ContractMetadataPathProbes, Is.EqualTo(baselinePathProbes));
++            Assert.That(observer.ContractMetadataNodeVisits, Is.EqualTo(ownedNodeCount));
++            Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.Zero);
++        });
++
++        long[] retainedSamples = new long[Repetitions];
++        for (int repeat = 0; repeat < Repetitions; repeat++)
++        {
++            retainedSamples[repeat] = MeasureRetainedIndexBytes(document);
++        }
++
++        double bindingMedian = Median(bindingSamples);
++        double policyLoadMedian = Median(policyLoadSamples);
++        double phaseShare = policyLoadMedian <= 0 ? 0 : bindingMedian / policyLoadMedian;
++        double expectedWorkAfter = nodeCount + ownedNodeCount + actualContractCount;
++
++        return new WorkloadResult(
++            actualContractCount,
++            projectCount,
++            nodeCount,
++            ownedNodeCount,
++            baselinePathProbes,
++            observer.ContractMetadataNodeVisits,
++            bindingSamples,
++            bindingAllocatedBytes,
++            Median(bindingSamples),
++            Median(bindingAllocatedBytes.Select(value => (double)value)),
++            policyLoadSamples,
++            policyLoadMedian,
++            phaseShare,
++            expectedWorkAfter <= 0 ? 0 : baselinePathProbes / expectedWorkAfter,
++            EstimateAmdahlSpeedup(phaseShare, expectedWorkAfter <= 0 ? 1 : baselinePathProbes / expectedWorkAfter),
++            retainedSamples,
++            Median(retainedSamples.Select(value => (double)value)),
++            expectedDigest);
++    }
++
++    private static ArchitectureContractDocument Load(
++        ArchitecturePolicyDocumentLoader loader,
++        string policyPath,
++        out double elapsedMilliseconds)
++    {
++        long start = Stopwatch.GetTimestamp();
++        ArchitectureContractDocument document = loader.Load(policyPath);
++        elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++        return document;
++    }
++
++    private static (ArchitecturePolicyProvenanceIndex Provenance, double ElapsedMilliseconds, long AllocatedBytes,
++        BenchmarkWorkObserver? Observer) MeasureBinding(
++        ArchitectureContractDocument document,
++        BenchmarkWorkObserver? benchmarkWorkObserver)
++    {
++        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
++        long start = Stopwatch.GetTimestamp();
++        var provenance = new ArchitecturePolicyProvenanceIndex(
++            document.Provenance.Sources,
++            document.Provenance.Nodes,
++            document.Provenance.SourceContentIdentities,
++            benchmarkWorkObserver);
++        provenance.Bind(document);
++        double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
++        GC.KeepAlive(provenance);
++        return (provenance, elapsedMilliseconds, allocatedBytes, benchmarkWorkObserver);
++    }
++
++    private static long MeasureRetainedIndexBytes(ArchitectureContractDocument document)
++    {
++        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
++        long before = GC.GetTotalMemory(forceFullCollection: true);
++        ArchitecturePolicyProvenanceIndex provenance = new(
++            document.Provenance.Sources,
++            document.Provenance.Nodes,
++            document.Provenance.SourceContentIdentities);
++        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
++        long after = GC.GetTotalMemory(forceFullCollection: true);
++        GC.KeepAlive(provenance);
++        return Math.Max(0, after - before);
++    }
++
++    private static IReadOnlyList<ContractEntry> GetContractEntries(ArchitectureContractDocument document)
++    {
++        var entries = new List<ContractEntry>();
++        PropertyInfo[] properties = document.Contracts.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);
++        foreach (PropertyInfo property in properties)
++        {
++            string? group = property.GetCustomAttribute<YamlMemberAttribute>()?.Alias;
++            if (group is null || property.GetValue(document.Contracts) is not System.Collections.IEnumerable values)
++            {
++                continue;
++            }
++
++            int index = 0;
++            foreach (object? value in values)
++            {
++                if (value is IArchitectureContract contract)
++                {
++                    string path = ArchitecturePolicyProvenancePath.AppendIndex(
++                        ArchitecturePolicyProvenancePath.AppendProperty(
++                            ArchitecturePolicyProvenancePath.Property("contracts"), group),
++                        index);
++                    entries.Add(new ContractEntry(path, contract));
++                }
++
++                index++;
++            }
++        }
++
++        return entries;
++    }
++
++    private static int CountContractOwnedNodes(ArchitectureContractDocument document)
++    {
++        string[] paths = document.Provenance.Nodes.Keys.ToArray();
++        return GetContractEntries(document).Sum(entry => paths.Count(path =>
++            ArchitecturePolicyProvenancePath.IsSameOrDescendant(path, entry.EffectivePath)));
++    }
++
++    private static string CanonicalProvenanceSha256(
++        IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> nodes)
++    {
++        var canonical = new StringBuilder();
++        foreach ((string path, ArchitecturePolicySourceLocation location) in nodes)
++        {
++            canonical.Append(path).Append('\t')
++                .Append(location.Source.SourcePath).Append('\t')
++                .Append(location.Source.Role).Append('\t')
++                .Append(location.Source.SourceOrdinal.ToString(CultureInfo.InvariantCulture)).Append('\t')
++                .Append(location.YamlPath).Append('\t')
++                .Append(location.Line.ToString(CultureInfo.InvariantCulture)).Append('\t')
++                .Append(location.Column.ToString(CultureInfo.InvariantCulture)).Append('\t')
++                .Append(location.ContractFamily).Append('\t')
++                .Append(location.ContractId).Append('\t')
++                .Append(location.EncounterOrdinal.ToString(CultureInfo.InvariantCulture)).Append('\t')
++                .AppendJoin('>', location.Source.ImportChain)
++                .AppendLine();
++        }
++
++        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));
++    }
++
++    private static string ReadSourceRevision(string repositoryRoot)
++    {
++        using var process = new Process
++        {
++            StartInfo = new ProcessStartInfo("git", "rev-parse HEAD")
++            {
++                WorkingDirectory = repositoryRoot,
++                RedirectStandardOutput = true,
++                RedirectStandardError = true,
++                UseShellExecute = false,
++                CreateNoWindow = true
++            }
++        };
++        process.Start();
++        string output = process.StandardOutput.ReadToEnd().Trim();
++        process.WaitForExit();
++        return process.ExitCode == 0 ? output : "unknown";
++    }
++
++    private static double Median(IEnumerable<double> values)
++    {
++        double[] sorted = values.Order().ToArray();
++        int middle = sorted.Length / 2;
++        return sorted.Length % 2 == 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
++    }
++
++    private static double EstimateAmdahlSpeedup(double phaseShare, double localSpeedup)
++    {
++        double boundedShare = Math.Clamp(phaseShare, 0, 1);
++        double safeSpeedup = Math.Max(double.Epsilon, localSpeedup);
++        return 1 / ((1 - boundedShare) + (boundedShare / safeSpeedup));
++    }
++
++    private sealed record ContractEntry(string EffectivePath, IArchitectureContract Contract);
++
++    private sealed record WorkloadResult(
++        int ContractCount,
++        int ProjectCount,
++        int ProvenanceNodeCount,
++        int ContractOwnedNodeCount,
++        long LinearPathProbeCount,
++        long MetadataNodeVisits,
++        double[] BindingSamplesMilliseconds,
++        long[] BindingSamplesAllocatedBytes,
++        double BindingMedianMilliseconds,
++        double BindingMedianAllocatedBytes,
++        double[] PolicyLoadSamplesMilliseconds,
++        double PolicyLoadMedianMilliseconds,
++        double PolicyLoadPhaseShare,
++        double ExpectedLocalWorkReduction,
++        double PolicyLoadEndToEndSpeedupEstimate,
++        long[] RetainedIndexSamplesManagedBytesApproximate,
++        double RetainedIndexMedianManagedBytesApproximate,
++        string CanonicalProvenanceSha256);
++}

@@ -3,6 +3,7 @@ using System.Reflection;
 using ArchLinterNet.Core.Contracts.Families;
 using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Model;
+using ArchLinterNet.Core.Profiling;
 using YamlDotNet.Serialization;
 
 namespace ArchLinterNet.Core.Contracts;
@@ -10,6 +11,7 @@ namespace ArchLinterNet.Core.Contracts;
 public sealed class ArchitecturePolicyProvenanceIndex
 {
     private readonly Dictionary<string, ArchitecturePolicySourceLocation> _nodes;
+    private readonly Dictionary<string, List<string>> _contractMetadataPathsByOwner;
     private readonly Dictionary<object, ArchitecturePolicySourceLocation> _owners =
         new(ReferenceEqualityComparer.Instance);
     private readonly List<ContractEntry> _contracts = new();
@@ -17,16 +19,20 @@ public sealed class ArchitecturePolicyProvenanceIndex
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, ArchitecturePolicySourceLocation> _sourceSets =
         new(StringComparer.Ordinal);
+    private readonly BenchmarkWorkObserver? _benchmarkWorkObserver;
     private ArchitecturePolicySourceLocation? _currentValidationLocation;
 
     internal ArchitecturePolicyProvenanceIndex(
         IReadOnlyList<ArchitecturePolicySourceDescriptor> sources,
         IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> nodes,
-        IReadOnlyList<ArchitectureLoadedTextIdentity>? sourceContentIdentities = null)
+        IReadOnlyList<ArchitectureLoadedTextIdentity>? sourceContentIdentities = null,
+        BenchmarkWorkObserver? benchmarkWorkObserver = null)
     {
         Sources = sources;
         _nodes = new Dictionary<string, ArchitecturePolicySourceLocation>(nodes, StringComparer.Ordinal);
         SourceContentIdentities = sourceContentIdentities ?? Array.Empty<ArchitectureLoadedTextIdentity>();
+        _benchmarkWorkObserver = benchmarkWorkObserver;
+        _contractMetadataPathsByOwner = BuildContractMetadataOwnerBuckets();
     }
 
     public static ArchitecturePolicyProvenanceIndex Empty { get; } =
@@ -477,13 +483,42 @@ public sealed class ArchitecturePolicyProvenanceIndex
         };
     }
 
+    private Dictionary<string, List<string>> BuildContractMetadataOwnerBuckets()
+    {
+        Dictionary<string, List<string>> buckets = new(StringComparer.Ordinal);
+        Dictionary<string, List<string>>.AlternateLookup<ReadOnlySpan<char>> prefixLookup =
+            buckets.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (string path in _nodes.Keys)
+        {
+            _benchmarkWorkObserver?.RecordContractMetadataIndexPathScan();
+            if (!ArchitecturePolicyProvenancePath.TryGetContractOwnerPrefix(path, out ReadOnlySpan<char> prefix))
+            {
+                continue;
+            }
+
+            if (!prefixLookup.TryGetValue(prefix, out List<string>? paths))
+            {
+                paths = [];
+                buckets.Add(path.Length == prefix.Length ? path : prefix.ToString(), paths);
+            }
+
+            paths.Add(path);
+        }
+
+        return buckets;
+    }
+
     private void UpdateContractMetadata(string prefix, string family, string? contractId)
     {
-        string[] paths = _nodes.Keys
-            .Where(path => ArchitecturePolicyProvenancePath.IsSameOrDescendant(path, prefix))
-            .ToArray();
+        _benchmarkWorkObserver?.RecordContractMetadataOwnerBucketLookup();
+        if (!_contractMetadataPathsByOwner.TryGetValue(prefix, out List<string>? paths))
+        {
+            return;
+        }
+
         foreach (string path in paths)
         {
+            _benchmarkWorkObserver?.RecordContractMetadataNodeVisit();
             ArchitecturePolicySourceLocation location = _nodes[path];
             _nodes[path] = location with { ContractFamily = family, ContractId = contractId };
         }
