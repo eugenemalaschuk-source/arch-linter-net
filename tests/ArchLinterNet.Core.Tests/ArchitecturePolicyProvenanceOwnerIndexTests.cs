@@ -142,6 +142,7 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
             ArchitectureDependencyContract fragmentContract = document.Contracts.Strict[1];
             ArchitecturePolicySourceLocation rootLocation = rebound.Nodes["/contracts/strict/0"];
             ArchitecturePolicySourceLocation fragmentLocation = rebound.Nodes["/contracts/strict/1"];
+            string[] expectedImportChain = ["architecture/root.yml", "architecture/parts/rules.yml"];
             Assert.Multiple(() =>
             {
                 Assert.That(rebound.Nodes.ToArray(), Is.EqualTo(expectedNodes.ToArray()),
@@ -156,7 +157,7 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
                 Assert.That(fragmentLocation.Role, Is.EqualTo(ArchitecturePolicyDocumentRole.Fragment));
                 Assert.That(fragmentLocation.SourcePath, Is.EqualTo("architecture/parts/rules.yml"));
                 Assert.That(fragmentLocation.Source.ImportChain,
-                    Is.EqualTo(new[] { "architecture/root.yml", "architecture/parts/rules.yml" }));
+                    Is.EqualTo(expectedImportChain));
                 Assert.That(rootLocation.EncounterOrdinal, Is.LessThan(fragmentLocation.EncounterOrdinal));
             });
         }
@@ -194,6 +195,7 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
                 .Any(identifier => identifier.Identifier.ValueText == "_nodes"))
             .Select(loop => loop.Ancestors().OfType<MethodDeclarationSyntax>().First().Identifier.ValueText)
             .ToArray();
+        string[] expectedFullMapForEachMethods = ["BuildContractMetadataOwnerBuckets"];
 
         Assert.Multiple(() =>
         {
@@ -202,7 +204,7 @@ public sealed class ArchitecturePolicyProvenanceOwnerIndexTests
             Assert.That(directKeyAccesses.Single().Ancestors().OfType<MethodDeclarationSyntax>().First()
                     .Identifier.ValueText,
                 Is.EqualTo("BuildContractMetadataOwnerBuckets"));
-            Assert.That(fullMapForEachMethods, Is.EqualTo(new[] { "BuildContractMetadataOwnerBuckets" }),
+            Assert.That(fullMapForEachMethods, Is.EqualTo(expectedFullMapForEachMethods),
                 "A full-map foreach outside the instrumented boundary could reintroduce a per-contract scan.");
         });
     }
