@@ -200,7 +200,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(actualContractCount));
         });
 
-        var retainedSamples = new long[Repetitions];
+        long[] retainedSamples = new long[Repetitions];
         for (int repeat = 0; repeat < Repetitions; repeat++)
         {
             retainedSamples[repeat] = MeasureRetainedIndexBytes(document);
@@ -248,7 +248,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
     private static IReadOnlyDictionary<(int ContractCount, int ProjectCount), BaselineSummary> ReadBaselineSummaries(
         string path)
     {
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
         return document.RootElement.GetProperty("workloads").EnumerateArray()
             .Select(workload => new BaselineSummary(
                 workload.GetProperty("ContractCount").GetInt32(),

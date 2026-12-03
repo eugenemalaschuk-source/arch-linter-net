@@ -486,7 +486,8 @@ public sealed class ArchitecturePolicyProvenanceIndex
     private Dictionary<string, List<string>> BuildContractMetadataOwnerBuckets()
     {
         Dictionary<string, List<string>> buckets = new(StringComparer.Ordinal);
-        var prefixLookup = buckets.GetAlternateLookup<ReadOnlySpan<char>>();
+        Dictionary<string, List<string>>.AlternateLookup<ReadOnlySpan<char>> prefixLookup =
+            buckets.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (string path in _nodes.Keys)
         {
             _benchmarkWorkObserver?.RecordContractMetadataIndexPathScan();
