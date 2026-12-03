@@ -179,6 +179,11 @@ The system SHALL use ordinal normalized-path matching, prefer a single exact own
 - **WHEN** ownership entries `.` and `a` both contain source file `a/Example.cs`
 - **THEN** both entries participate in ownership resolution because their normalized path strings have equal length
 
+#### Scenario: Discovered project roots retain historical trailing-space normalization
+
+- **WHEN** a discovered project path is `src/App /Project.csproj` and its source file path is `src/App /Owned.cs`
+- **THEN** the ownership key retains the baseline value `src/App` and does not own the file under `src/App `
+
 #### Scenario: Ancestor matching respects path segment boundaries
 
 - **WHEN** an ownership path is `src/App` and a source file path begins with `src/App2/`

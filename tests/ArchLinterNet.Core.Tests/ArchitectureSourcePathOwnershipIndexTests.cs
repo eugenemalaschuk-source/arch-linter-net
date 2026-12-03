@@ -242,6 +242,48 @@ public sealed class ArchitectureSourcePathOwnershipIndexTests
     }
 
     [Test]
+    public void RunSourceScan_DiscoveredProjectDirectoryWithTrailingSpaceMatchesBaselineNormalization()
+    {
+        const string RepositoryRoot = "/fake/repo";
+        string sourceRoot = Path.Combine(RepositoryRoot, "src");
+        string sourceFile = Path.Combine(sourceRoot, "App ", "Owned.cs");
+        string assemblyName = typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly.GetName().Name!;
+        FakeArchitectureFileSystem fileSystem = new();
+        fileSystem.AddDirectory(sourceRoot);
+        fileSystem.AddFile(sourceFile, "namespace Synthetic; public sealed class Owned { }", DateTime.UnixEpoch);
+        ProjectDiscoveryResult discovery = new([assemblyName], [], ["src"], [])
+        {
+            DiscoveredProjects =
+            [
+                new ArchitectureDiscoveredProject("src/App /Project.csproj", assemblyName, []),
+            ],
+        };
+
+        ArchitectureSourceFileFactTraversal traversal = new(
+            [typeof(ArchitectureSourcePathOwnershipIndexTests).Assembly],
+            RepositoryRoot,
+            ["src"],
+            preprocessorSymbols: null,
+            fileSystem,
+            new ArchitectureSourceFileFactIndex.ProjectOwnership(discovery, SourceRootAssemblyOwnership: null),
+            new ArchitectureSourceFileFactIndex.ConstructionOptions(
+                ProfilingCounters: null,
+                CancellationToken.None,
+                MaxParallelism: 1));
+
+        ArchitectureSourceFileFactTraversal.SourceScanResult result = traversal.RunSourceScan();
+        const string NormalizedSourceFile = "src/App /Owned.cs";
+        string? baselineOwner = ResolveBaseline(NormalizedSourceFile, [("src/App", assemblyName)]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(baselineOwner, Is.Null);
+            Assert.That(result.SourceFileLineCounts.Keys, Is.EquivalentTo([NormalizedSourceFile]));
+            Assert.That(result.SourceMap, Is.Empty);
+        });
+    }
+
+    [Test]
     public void Resolve_AncestorAssemblyNamesAreComparedWithOrdinalCaseSensitivity()
     {
         ArchitectureSourcePathOwnershipIndex index = CreateIndex(

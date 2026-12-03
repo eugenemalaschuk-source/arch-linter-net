@@ -15,6 +15,7 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
     private static readonly string _sourceRevision =
         Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION") ?? "working-tree";
     private const string TestAssemblyName = "ArchLinterNet.Core.Tests";
+    private const int SyntheticFilePathDepth = 4;
     private const int SyntheticAncestorProbeDepth = 2;
     private static readonly int[] _projectCounts = [2, 8, 24];
     private static readonly int[] _sourceFileCounts = [8, 32, 96];
@@ -83,7 +84,7 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
                         projectCount = sample.ProjectCount,
                         sourceFileCount = sample.SourceFileCount,
                         repetition = repeat + 1,
-                        pathDepth = SyntheticAncestorProbeDepth,
+                        pathDepth = SyntheticFilePathDepth,
                         resolverLookups = sample.ResolverLookups,
                         indexEntries = sample.IndexEntries,
                         exactPathProbes = sample.ExactPathProbes,
@@ -128,7 +129,7 @@ public sealed class SourceFileOwnershipWorkBenchmarkTests
                 processorCount = Environment.ProcessorCount,
                 projectCount = representative.ProjectCount,
                 sourceFileCount = representative.SourceFileCount,
-                pathDepth = SyntheticAncestorProbeDepth,
+                pathDepth = SyntheticFilePathDepth,
                 exactMatches = 0,
                 resolverLookups = representative.ResolverLookups,
                 indexEntries = representative.IndexEntries,
