@@ -9,12 +9,15 @@ normalized path-string length participate. Distinct owners at that length remain
 preserves the `.` / `a` tie for `a/Example.cs`; path depth alone does not break that tie. Comparisons
 remain ordinal.
 
-Ownership paths are normalized once by `BuildSourcePathAssemblyOwnership`; the index stores the
-result verbatim. This matters because the normalization is not idempotent for every accepted path:
-`src/App /` becomes `src/App ` on the first pass, and a second pass would remove its trailing
-space. A traversal regression test covers this case. Generated-file exclusion still runs before
-ownership lookup, and per-root directory-result caches remain bounded by the number of indexed
-ownership paths.
+`BuildSourcePathAssemblyOwnership` preserves the baseline path derivation before passing final
+keys to the index. Explicit ownership paths are normalized once. For discovered projects, the
+project file path is normalized to derive its directory, then that directory is normalized again
+as before the index change. Thus `src/App /Project.csproj` retains the historical ownership key
+`src/App`; `src/App /Owned.cs` stays unowned. The index stores the builder's final keys verbatim and
+never normalizes them itself. A separate traversal regression test covers explicit `src/App /`
+ownership to ensure the index does not add another normalization pass. Generated-file exclusion
+still runs before ownership lookup, and per-root directory-result caches remain bounded by the
+number of indexed ownership paths.
 
 ## Baseline capture
 
@@ -57,33 +60,38 @@ At `P=24`, `F=96`, removing only the measured resolver phase gives a source-scan
 ## Indexed result
 
 The candidate raw records are in [issue-1131-indexed-results.jsonl](issue-1131-indexed-results.jsonl),
-SHA-256 `373ac3c3ab9770c362857b41dcf9f91147d390ff7f9b1424dcf3aadf1a4febd9`. They were captured
-from commit `6e11665bb4924684c8eaf05014c84ba0c80fab6a` in the same .NET/macOS environment, with five
-repetitions per shape. Each raw record includes the canonical source-fact hash and measured work.
+SHA-256 `6f708e5935637b61e6c592e8b7eae8f7e5b9da9876ef01a2ea4c3f15962acb24`. They were captured
+from commit `004d9dc901fee7794b908dd51a2c6fdb27f3aa54` in the same .NET/macOS environment, with
+five repetitions per shape. Each raw record includes the canonical source-fact hash and measured
+work.
 
 | P ownership entries | F source files | Index entries / exact probes / ancestor probes | Owner phase share of scan | Index prep + resolution ms (range) | Source scan median ms (range) | Resolver bytes / file | Retained index bytes, approx. |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 2 | 8 | 2 / 8 / 16 | 4.97% | 0.0162 (0.0161–0.2695) | 0.3322 (0.3258–1.4435) | 177.00 | 680 |
-| 2 | 32 | 2 / 32 / 64 | 3.58% | 0.0354 (0.0337–0.0390) | 0.9641 (0.9419–1.1145) | 164.25 | 680 |
-| 2 | 96 | 2 / 96 / 192 | 3.44% | 0.0894 (0.0730–0.1048) | 2.5907 (2.4297–8.0649) | 161.42 | 680 |
-| 8 | 8 | 8 / 8 / 16 | 6.64% | 0.0207 (0.0190–0.0223) | 0.3116 (0.3082–0.3153) | 274.00 | 2,232 |
-| 8 | 32 | 8 / 32 / 64 | 3.70% | 0.0323 (0.0312–0.0378) | 0.8820 (0.8741–0.9089) | 188.50 | 2,232 |
-| 8 | 96 | 8 / 96 / 192 | 2.97% | 0.0752 (0.0720–0.0762) | 2.5285 (2.4770–2.5458) | 169.50 | 2,232 |
-| 24 | 8 | 24 / 8 / 16 | 5.99% | 0.0187 (0.0179–0.0191) | 0.3118 (0.3104–0.3140) | 274.00 | 4,904 |
-| 24 | 32 | 24 / 32 / 64 | 4.17% | 0.0386 (0.0366–0.0651) | 0.9187 (0.8950–1.0906) | 222.50 | 4,904 |
-| 24 | 96 | 24 / 96 / 192 | 3.94% | 0.1049 (0.0840–0.1202) | 2.6308 (2.5139–3.0539) | 180.83 | 4,904 |
+| 2 | 8 | 2 / 8 / 16 | 4.80% | 0.0161 (0.0158–0.2950) | 0.3388 (0.3251–1.4518) | 177.00 | 680 |
+| 2 | 32 | 2 / 32 / 64 | 3.61% | 0.0355 (0.0338–0.0374) | 0.9711 (0.9363–1.0681) | 164.25 | 680 |
+| 2 | 96 | 2 / 96 / 192 | 3.30% | 0.0956 (0.0888–0.1212) | 2.8928 (2.6050–3.8379) | 161.42 | 680 |
+| 8 | 8 | 8 / 8 / 16 | 6.58% | 0.0206 (0.0192–0.0237) | 0.3163 (0.3128–0.3199) | 274.00 | 2,232 |
+| 8 | 32 | 8 / 32 / 64 | 3.68% | 0.0330 (0.0323–0.0422) | 0.9077 (0.8972–0.9611) | 188.50 | 2,232 |
+| 8 | 96 | 8 / 96 / 192 | 3.11% | 0.0791 (0.0769–0.0814) | 2.5463 (2.4737–2.5792) | 169.50 | 2,232 |
+| 24 | 8 | 24 / 8 / 16 | 5.79% | 0.0177 (0.0175–0.0188) | 0.3102 (0.3055–0.3921) | 274.00 | 4,904 |
+| 24 | 32 | 24 / 32 / 64 | 4.20% | 0.0387 (0.0374–0.0405) | 0.9078 (0.8901–1.0348) | 222.50 | 4,904 |
+| 24 | 96 | 24 / 96 / 192 | 3.73% | 0.0998 (0.0851–0.1048) | 2.6725 (2.5531–2.7243) | 180.83 | 4,904 |
 
-The fixture places files in distinct feature directories beneath `src/Project000`; it records `F`
-cache misses, no hits, and stores no more than `P` query paths. Each uncached lookup probes the
-feature directory and its owning project directory. Ordinary parameterized tests cover all nine
+The JSONL `pathDepth` field uses one definition in both implementations: four slash-separated
+segments in the full file path (`src/Project000/FeatureNNN/TypeNNN.cs`). The current resolver
+reaches its owner after two ancestor dictionary probes: the feature directory and the owning
+project directory. The fixture places files in distinct feature directories beneath
+`src/Project000`; it records `F` cache misses, no hits, and stores no more than `P` query paths.
+Ordinary parameterized tests cover all nine
 `P×F` shapes and assert the ownership hashes, exact probes, ancestor probes, index entries, and
 cache counts. Only the explicit test measures time, allocation, and retained memory.
 
-For `P=24`, `F=96`, indexed preparation plus resolution has a `0.1049 ms` median, about `84.2%`
-below the best baseline resolver sample (`0.6634 ms`). Resolver allocation is `180.83` bytes per
-file versus the rerun baseline's `1,112` bytes, an `83.7%` reduction. The measured source-scan
-median was `2.6308 ms` in the candidate batch versus `3.6657 ms` in the baseline batch; these
-separate five-sample synthetic runs are descriptive and do not establish whole-CLI acceleration.
+For `P=24`, `F=96`, indexed preparation plus resolution has a `0.0998 ms` median, `6.70×` faster
+than the baseline resolver median (`0.6685 ms`). Resolver allocation is `180.83` bytes per file
+versus the rerun baseline's `1,112` bytes, an `83.7%` reduction. The measured source-scan median
+was `2.6725 ms` in the candidate batch versus `3.6657 ms` in the baseline batch, `27.1%` lower;
+these separate five-sample synthetic runs are descriptive and do not establish whole-CLI
+acceleration.
 
 Both implementations produced the same actual canonical hashes:
 
@@ -119,7 +127,7 @@ the indexed implementation:
 
 ```sh
 dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~SourceFileOwnershipWorkBenchmarkTests"
-ARCH_LINTERNET_BENCHMARK_REVISION=6e11665bb4924684c8eaf05014c84ba0c80fab6a dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~CaptureIndexedSourceOwnershipEvidence" --logger "console;verbosity=normal" -- NUnit.ExplicitTests=All
+ARCH_LINTERNET_BENCHMARK_REVISION=004d9dc901fee7794b908dd51a2c6fdb27f3aa54 dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~CaptureIndexedSourceOwnershipEvidence" --logger "console;verbosity=normal" -- NUnit.ExplicitTests=All
 ```
 
 The explicit test is hardware-sensitive. With NUnit adapter `6.3.1`, use
