@@ -95,15 +95,16 @@ public sealed class CelContextSchema
     /// Creates a new <see cref="CelEvaluationContextBuilder"/> bound to this schema.
     /// </summary>
     public CelEvaluationContextBuilder CreateEvaluationContextBuilder() =>
-        new(this, null);
+        new(this, null, Identity);
 
     /// <summary>
     /// Creates a new <see cref="CelEvaluationContextBuilder"/> bound to this schema, with access
     /// to the given object schema catalog for full composite-type and member-type validation.
     /// </summary>
     internal CelEvaluationContextBuilder CreateEvaluationContextBuilder(
-        IReadOnlyDictionary<string, CelObjectSchema> objectSchemas) =>
-        new(this, objectSchemas);
+        IReadOnlyDictionary<string, CelObjectSchema> objectSchemas,
+        string environmentSchemaIdentity) =>
+        new(this, objectSchemas, environmentSchemaIdentity);
 
     /// <inheritdoc/>
     public override string ToString() => SchemaId;

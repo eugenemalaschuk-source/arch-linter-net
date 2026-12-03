@@ -55,6 +55,9 @@ namespace ArchLinterNet.CEL.Benchmarks;
 [MemoryDiagnoser]
 public class ContextConstructionBenchmarks
 {
+    [Params(1, 4, 16)]
+    public int ObjectCatalogEntryCount { get; set; }
+
     private CelEnvironment _environment = null!;
     private CelVariable _source = null!;
     private CelVariable _target = null!;
@@ -69,11 +72,10 @@ public class ContextConstructionBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var schema = BenchmarkFixtures.BuildSourceTargetSchema(out _source, out _target);
-        _environment = CelEnvironment.CreateBuilder(Profile.CelProfile.V1)
-            .WithContextSchema(schema)
-            .WithObjectSchema(BenchmarkFixtures.BuildAssemblyObjectSchema())
-            .Build();
+        _environment = BenchmarkFixtures.BuildEnvironment(
+            ObjectCatalogEntryCount,
+            out _source,
+            out _target);
 
         _sourceValue = BenchmarkFixtures.BuildMatchingSourceValue();
         _targetValue = BenchmarkFixtures.BuildMatchingTargetValue();

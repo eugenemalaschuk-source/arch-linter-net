@@ -34,11 +34,12 @@ public sealed class CelEvaluationContextBuilder
 
     internal CelEvaluationContextBuilder(
         CelContextSchema schema,
-        IReadOnlyDictionary<string, CelObjectSchema>? objectSchemas)
+        IReadOnlyDictionary<string, CelObjectSchema>? objectSchemas,
+        string schemaIdentity)
     {
         _schema = schema;
         _objectSchemas = objectSchemas;
-        _schemaIdentity = schema.ComputeEnvironmentIdentity(objectSchemas);
+        _schemaIdentity = schemaIdentity;
     }
 
     /// <summary>

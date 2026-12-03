@@ -40,6 +40,9 @@ namespace ArchLinterNet.CEL.Benchmarks;
 [MemoryDiagnoser]
 public class CacheIdentityBenchmarks
 {
+    [Params(1, 4, 16)]
+    public int ObjectCatalogEntryCount { get; set; }
+
     // Deliberately declared with no "target" reference so it compiles under both the full
     // source/target schema and the mismatched (source-only) schema below — see SchemaComparisonKeyA
     // / SchemaComparisonKeyB in Setup: EqualsDifferentSchema needs the exact same NormalizedSource
@@ -58,7 +61,7 @@ public class CacheIdentityBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _environment = BenchmarkFixtures.BuildEnvironment();
+        _environment = BenchmarkFixtures.BuildEnvironment(ObjectCatalogEntryCount);
         _keyA = _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
         _keyAIdentical = _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
 
@@ -94,7 +97,7 @@ public class CacheIdentityBenchmarks
             compilationLimitsIdentity: _environment.CompilationLimits.ComputeIdentity(),
             evaluationLimitsIdentity: _environment.EvaluationLimits.ComputeIdentity());
 
-    [Benchmark(Description = "CelCompilationKey via the only public path: full CompilePredicate call")]
+    [Benchmark(Description = "Warm environment: full CompilePredicate call returning its CompilationKey")]
     public CelCompilationKey CreateKey_ViaCompilePredicate() =>
         _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
 

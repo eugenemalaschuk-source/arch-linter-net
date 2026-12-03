@@ -1,6 +1,8 @@
 using ArchLinterNet.CEL.Benchmarks.Fixtures;
+using ArchLinterNet.CEL.Evaluation;
 using ArchLinterNet.CEL.Profile;
 using ArchLinterNet.CEL.Schema;
+using ArchLinterNet.CEL.Values;
 using BenchmarkDotNet.Attributes;
 
 namespace ArchLinterNet.CEL.Benchmarks;
@@ -14,24 +16,49 @@ namespace ArchLinterNet.CEL.Benchmarks;
 [MemoryDiagnoser]
 public class EnvironmentConstructionBenchmarks
 {
+    [Params(1, 4, 16)]
+    public int ObjectCatalogEntryCount { get; set; }
+
     protected EnvironmentConstructionBenchmarks()
     {
     }
 
     [Benchmark(Description = "Build source/target context schema (2 object-typed variables)")]
-    public static CelContextSchema BuildContextSchema() =>
+    public CelContextSchema BuildContextSchema() =>
         BenchmarkFixtures.BuildSourceTargetSchema(out _, out _);
 
     [Benchmark(Description = "Build the 'assembly' object schema (5 members)")]
-    public static CelObjectSchema BuildObjectSchema() =>
+    public CelObjectSchema BuildObjectSchema() =>
         BenchmarkFixtures.BuildAssemblyObjectSchema();
 
     [Benchmark(Description = "Build full CelEnvironment (schema + object schema + Build())")]
-    public static CelEnvironment BuildFullEnvironment() =>
-        BenchmarkFixtures.BuildEnvironment();
+    public CelEnvironment BuildFullEnvironment() =>
+        BenchmarkFixtures.BuildEnvironment(ObjectCatalogEntryCount);
+
+    [Benchmark(Description = "Cold workflow: environment + CompilePredicate + full context + Evaluate")]
+    public CelEvaluationResult BuildColdPredicateContextAndEvaluate()
+    {
+        CelEnvironment environment = BenchmarkFixtures.BuildEnvironment(
+            ObjectCatalogEntryCount,
+            out CelVariable source,
+            out CelVariable target);
+
+        var compilation = environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource);
+        if (!compilation.IsSuccess || compilation.Program is null)
+            throw new InvalidOperationException("The representative CEL predicate must compile successfully.");
+
+        CelEvaluationContext context = BenchmarkFixtures.BuildContextFromValues(
+            environment,
+            source,
+            target,
+            BenchmarkFixtures.BuildMatchingSourceValue(),
+            BenchmarkFixtures.BuildMatchingTargetValue());
+
+        return compilation.Program.Evaluate(context);
+    }
 
     [Benchmark(Description = "CelEnvironmentBuilder with SafeDefaults limits only, no object schemas")]
-    public static CelEnvironment BuildMinimalEnvironment()
+    public CelEnvironment BuildMinimalEnvironment()
     {
         var schema = CelContextSchema.CreateBuilder("minimal").Build();
         return CelEnvironment.CreateBuilder(CelProfile.V1)
