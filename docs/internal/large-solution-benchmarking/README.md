@@ -214,6 +214,8 @@ The source-file ownership baseline and indexed after-measurements for #1131, inc
 project/file scales, deterministic work counts, phase share, allocations, and retained index memory,
 are documented in
 [`issue-1131-source-file-ownership-evidence.md`](issue-1131-source-file-ownership-evidence.md).
+The baseline instrumentation patch and both implementations' raw JSONL captures are linked from
+that evidence so the historical run can be reproduced from its base SHA.
 
 The #1123 dated correction, measurement boundaries, and per-task baseline/effect/disposition
 ledger are documented in
