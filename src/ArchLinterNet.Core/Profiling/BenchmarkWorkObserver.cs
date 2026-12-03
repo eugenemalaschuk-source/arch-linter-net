@@ -11,7 +11,6 @@ internal sealed class BenchmarkWorkObserver
     private long _astSemanticLookups;
     private long _celContextConstructions;
     private long _contractMetadataIndexPathScans;
-    private long _contractMetadataPathProbes;
     private long _contractMetadataNodeVisits;
     private long _contractMetadataOwnerBucketLookups;
     private long _friendAssemblySourceDirectoriesEnumerated;
@@ -93,7 +92,7 @@ internal sealed class BenchmarkWorkObserver
     internal long LayerMembershipProbes => Interlocked.Read(ref _layerMembershipProbes);
     internal long CelContextConstructions => Interlocked.Read(ref _celContextConstructions);
     internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
-    internal long ContractMetadataPathProbes => Interlocked.Read(ref _contractMetadataPathProbes);
+    internal long ContractMetadataPathProbes => 0;
     internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
     internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
 
@@ -264,11 +263,6 @@ internal sealed class BenchmarkWorkObserver
     internal void RecordContractMetadataIndexPathScan()
     {
         Interlocked.Increment(ref _contractMetadataIndexPathScans);
-    }
-
-    internal void RecordContractMetadataPathProbe()
-    {
-        Interlocked.Increment(ref _contractMetadataPathProbes);
     }
 
     internal void RecordContractMetadataNodeVisit()

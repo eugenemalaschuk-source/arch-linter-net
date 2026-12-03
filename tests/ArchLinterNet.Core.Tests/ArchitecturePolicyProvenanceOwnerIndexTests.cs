@@ -3,7 +3,6 @@ using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Profiling;
-using ArchLinterNet.Core.Tests.Benchmarking;
 using NUnit.Framework;
 using YamlDotNet.Serialization;
 

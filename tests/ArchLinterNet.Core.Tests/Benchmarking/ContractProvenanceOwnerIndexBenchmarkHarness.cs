@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Model;
@@ -118,7 +119,11 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             result.MaximumPolicyLoadSpeedup,
             result.RetainedIndexOverheadManagedBytesApproximate,
             result.RetainedIndexMedianManagedBytesApproximate,
-            result.CanonicalProvenanceSha256
+            result.BindingSamplesMilliseconds,
+            result.BindingSamplesAllocatedBytes,
+            result.PolicyLoadSamplesMilliseconds,
+            result.RetainedIndexSamplesManagedBytesApproximate,
+            canonicalProvenanceSha256 = result.CanonicalProvenanceDigest
         })));
     }
 
@@ -144,7 +149,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         using BenchmarkMaterializedFixture fixture = BenchmarkFixtureMaterializer.Materialize(definition);
         ArchitecturePolicyDocumentLoader loader = new();
 
-        ArchitectureContractDocument document = Load(loader, fixture.PolicyPath, out _);
+        ArchitectureContractDocument document = loader.Load(fixture.PolicyPath);
         IReadOnlyDictionary<string, ArchitecturePolicySourceLocation> expectedNodes = document.Provenance.Nodes;
         string expectedDigest = CanonicalProvenanceSha256(expectedNodes);
         int actualContractCount = GetContractEntries(document).Count;
@@ -161,7 +166,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         {
             Assert.That(baseline.ProvenanceNodeCount, Is.EqualTo(nodeCount));
             Assert.That(baseline.ContractOwnedNodeCount, Is.EqualTo(ownedNodeCount));
-            Assert.That(baseline.CanonicalProvenanceSha256, Is.EqualTo(expectedDigest));
+            Assert.That(baseline.CanonicalProvenanceDigest, Is.EqualTo(expectedDigest));
         });
 
         double[] policyLoadSamples = new double[Repetitions];
@@ -177,7 +182,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         long[] bindingAllocatedBytes = new long[Repetitions];
         for (int repeat = 0; repeat < Repetitions; repeat++)
         {
-            (ArchitecturePolicyProvenanceIndex provenance, double elapsed, long allocatedBytes, _) =
+            (ArchitecturePolicyProvenanceIndex provenance, double elapsed, long allocatedBytes) =
                 MeasureBinding(document, benchmarkWorkObserver: null);
             bindingSamples[repeat] = elapsed;
             bindingAllocatedBytes[repeat] = allocatedBytes;
@@ -185,7 +190,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         }
 
         BenchmarkWorkObserver observer = new();
-        (ArchitecturePolicyProvenanceIndex observedProvenance, _, _, _) = MeasureBinding(document, observer);
+        (ArchitecturePolicyProvenanceIndex observedProvenance, _, _) = MeasureBinding(document, observer);
         Assert.That(CanonicalProvenanceSha256(observedProvenance.Nodes), Is.EqualTo(expectedDigest));
         Assert.Multiple(() =>
         {
@@ -195,7 +200,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             Assert.That(observer.ContractMetadataOwnerBucketLookups, Is.EqualTo(actualContractCount));
         });
 
-        long[] retainedSamples = new long[Repetitions];
+        var retainedSamples = new long[Repetitions];
         for (int repeat = 0; repeat < Repetitions; repeat++)
         {
             retainedSamples[repeat] = MeasureRetainedIndexBytes(document);
@@ -208,7 +213,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         double expectedWorkReduction = expectedWorkAfter <= 0 ? 0 : baselinePathProbes / expectedWorkAfter;
         double bindingSpeedup = baseline.BindingMedianMilliseconds / bindingMedian;
 
-        return new WorkloadResult(
+        var result = new WorkloadResult(
             actualContractCount,
             projectCount,
             nodeCount,
@@ -237,6 +242,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             Median(retainedSamples.Select(value => (double)value)),
             Median(retainedSamples.Select(value => (double)value)) - baseline.RetainedIndexMedianManagedBytesApproximate,
             expectedDigest);
+        return result;
     }
 
     private static IReadOnlyDictionary<(int ContractCount, int ProjectCount), BaselineSummary> ReadBaselineSummaries(
@@ -258,19 +264,8 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             .ToDictionary(summary => (summary.ContractCount, summary.ProjectCount));
     }
 
-    private static ArchitectureContractDocument Load(
-        ArchitecturePolicyDocumentLoader loader,
-        string policyPath,
-        out double elapsedMilliseconds)
-    {
-        long start = Stopwatch.GetTimestamp();
-        ArchitectureContractDocument document = loader.Load(policyPath);
-        elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        return document;
-    }
-
-    private static (ArchitecturePolicyProvenanceIndex Provenance, double ElapsedMilliseconds, long AllocatedBytes,
-        BenchmarkWorkObserver? Observer) MeasureBinding(
+    private static (ArchitecturePolicyProvenanceIndex Provenance, double ElapsedMilliseconds, long AllocatedBytes)
+        MeasureBinding(
         ArchitectureContractDocument document,
         BenchmarkWorkObserver? benchmarkWorkObserver)
     {
@@ -285,7 +280,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         GC.KeepAlive(provenance);
-        return (provenance, elapsedMilliseconds, allocatedBytes, benchmarkWorkObserver);
+        return (provenance, elapsedMilliseconds, allocatedBytes);
     }
 
     private static long MeasureRetainedIndexBytes(ArchitectureContractDocument document)
@@ -317,13 +312,13 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
             int index = 0;
             foreach (object? value in values)
             {
-                if (value is IArchitectureContract contract)
+                if (value is IArchitectureContract)
                 {
                     string path = ArchitecturePolicyProvenancePath.AppendIndex(
                         ArchitecturePolicyProvenancePath.AppendProperty(
                             ArchitecturePolicyProvenancePath.Property("contracts"), group),
                         index);
-                    entries.Add(new ContractEntry(path, contract));
+                    entries.Add(new ContractEntry(path));
                 }
 
                 index++;
@@ -365,16 +360,14 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
 
     private static string ReadSourceRevision(string repositoryRoot)
     {
-        using var process = new Process
+        using var process = new Process();
+        process.StartInfo = new ProcessStartInfo("git", "rev-parse HEAD")
         {
-            StartInfo = new ProcessStartInfo("git", "rev-parse HEAD")
-            {
-                WorkingDirectory = repositoryRoot,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
+            WorkingDirectory = repositoryRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
         };
         process.Start();
         string output = process.StandardOutput.ReadToEnd().Trim();
@@ -401,7 +394,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         return 1 / ((1 - boundedShare) + (boundedShare / safeSpeedup));
     }
 
-    private sealed record ContractEntry(string EffectivePath, IArchitectureContract Contract);
+    private sealed record ContractEntry(string EffectivePath);
 
     private sealed record BaselineSummary(
         int ContractCount,
@@ -413,7 +406,7 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         double PolicyLoadPhaseShare,
         double ExpectedPolicyLoadEndToEndSpeedup,
         double RetainedIndexMedianManagedBytesApproximate,
-        string CanonicalProvenanceSha256);
+        string CanonicalProvenanceDigest);
 
     private sealed record WorkloadResult(
         int ContractCount,
@@ -443,5 +436,5 @@ public sealed class ContractProvenanceOwnerIndexBenchmarkHarness
         long[] RetainedIndexSamplesManagedBytesApproximate,
         double RetainedIndexMedianManagedBytesApproximate,
         double RetainedIndexOverheadManagedBytesApproximate,
-        string CanonicalProvenanceSha256);
+        [property: JsonPropertyName("CanonicalProvenanceSha256")] string CanonicalProvenanceDigest);
 }

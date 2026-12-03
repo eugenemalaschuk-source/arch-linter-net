@@ -485,7 +485,7 @@ public sealed class ArchitecturePolicyProvenanceIndex
 
     private Dictionary<string, List<string>> BuildContractMetadataOwnerBuckets()
     {
-        var buckets = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        Dictionary<string, List<string>> buckets = new(StringComparer.Ordinal);
         var prefixLookup = buckets.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (string path in _nodes.Keys)
         {
