@@ -8,7 +8,7 @@
       "base_ref": "main",
       "producer": {
         "workflow_path": ".github/workflows/ci.yml",
-        "workflow_sha": "3e385a3d0ccd4eac121210735c0ca54485f7b67c",
+        "workflow_sha": "bad263db65743d47c3757db253c4571623027d7c",
         "job_name": "Architecture Coverage",
         "check_name": "Architecture Coverage",
         "check_app": "github-actions",
@@ -69,7 +69,7 @@
       "base_ref": "main",
       "producer": {
         "workflow_path": ".github/workflows/ci.yml",
-        "workflow_sha": "3e385a3d0ccd4eac121210735c0ca54485f7b67c",
+        "workflow_sha": "bad263db65743d47c3757db253c4571623027d7c",
         "job_name": "Architecture Coverage",
         "check_name": "Architecture Coverage",
         "check_app": "github-actions",
