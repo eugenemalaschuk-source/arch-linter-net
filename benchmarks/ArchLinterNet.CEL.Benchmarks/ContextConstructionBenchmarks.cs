@@ -55,6 +55,10 @@ namespace ArchLinterNet.CEL.Benchmarks;
 [MemoryDiagnoser]
 public class ContextConstructionBenchmarks
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ReSharper",
+        "UnassignedField.Global",
+        Justification = "BenchmarkDotNet assigns [Params] fields through reflection before each benchmark case.")]
     [Params(1, 4, 16)]
     public int ObjectCatalogEntryCount;
 
