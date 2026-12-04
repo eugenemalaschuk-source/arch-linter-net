@@ -84,9 +84,9 @@ public class CacheIdentityBenchmarks
         };
     }
 
-    // Mirrors exactly what CelEnvironment.BuildKey computes internally on every CompilePredicate/
-    // Compile call — schema/limits identity strings plus key construction — with tokenize/parse/
-    // bind excluded, isolating cache-key creation cost from full-compile cost.
+    // Recomputes the schema/limits identity strings before key construction as a pre-optimization
+    // control. The current public path is measured by CreateKey_ViaCompilePredicate; tokenize,
+    // parse, and bind are excluded here to isolate repeated identity preparation and key creation.
     [Benchmark(Description = "Isolated cache-key creation (schema/limits identity + CelCompilationKey ctor, no tokenize/parse/bind)")]
     public CelCompilationKey ConstructKeyIsolated() =>
         new(

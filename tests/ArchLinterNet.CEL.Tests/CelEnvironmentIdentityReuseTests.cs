@@ -91,6 +91,33 @@ public sealed class CelEnvironmentIdentityReuseTests
     }
 
     [Test]
+    public void ConcurrentCompilationKeyCreation_ReusesTheEnvironmentIdentityForBothCompilePaths()
+    {
+        CelEnvironment environment = CreateEnvironment(
+            CreateRecordSchema(),
+            CreateRecordObjectSchema(CelType.Int),
+            CreateLabelObjectSchema());
+        const int compilationCount = 128;
+        string[] identities = new string[compilationCount * 2];
+
+        Parallel.For(0, compilationCount, index =>
+        {
+            CelCompilationResult<CelCompiledPredicate> predicate =
+                environment.CompilePredicate("record.count > 0");
+            CelCompilationResult<CelCompiledExpression> expression =
+                environment.Compile("record.count > 0");
+
+            if (!predicate.IsSuccess || !expression.IsSuccess)
+                throw new InvalidOperationException("Both public compile paths must succeed for the identity check.");
+
+            identities[index * 2] = predicate.CompilationKey.SchemaIdentity;
+            identities[index * 2 + 1] = expression.CompilationKey.SchemaIdentity;
+        });
+
+        Assert.That(identities, Has.All.SameAs(environment.EnvironmentSchemaIdentity));
+    }
+
+    [Test]
     public void StandaloneSchemaBuilder_UsesSchemaOnlyIdentity()
     {
         CelContextSchemaBuilder schemaBuilder = CelContextSchema.CreateBuilder("standalone");
