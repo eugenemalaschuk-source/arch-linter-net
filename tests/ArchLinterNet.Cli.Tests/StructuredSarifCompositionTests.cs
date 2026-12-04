@@ -287,7 +287,7 @@ public sealed class StructuredSarifCompositionTests
                 _ = render();
             }
 
-            (double Milliseconds, long AllocatedBytes)[] samples = new (double Milliseconds, long AllocatedBytes)[Repetitions];
+            var samples = new (double Milliseconds, long AllocatedBytes)[Repetitions];
             string sarif = string.Empty;
             for (int index = 0; index < samples.Length; index++)
             {
