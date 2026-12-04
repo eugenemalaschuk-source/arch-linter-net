@@ -180,9 +180,9 @@ internal abstract class ReportCoordinatorTestBase
 
         public Action? OnFormatResultForCiArtifacts { get; set; }
 
-        public Action? OnFormatResultAsSarif { get; set; }
+        public Action? OnFormatResultAsSarif { get; init; }
 
-        public string SarifOutput { get; set; } = "{\"version\":\"2.1.0\",\"runs\":[]}";
+        public string SarifOutput { get; init; } = "{\"version\":\"2.1.0\",\"runs\":[]}";
 
         public string Version => "1.2.3";
 

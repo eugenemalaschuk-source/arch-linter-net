@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ArchLinterNet.Cli.Commands.Validate.Application;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Reporting;
 using ArchLinterNet.Core.Validation;
@@ -35,16 +34,16 @@ public sealed class StructuredSarifCompositionTests
     public void MixedSources_ScaleFindingsAndDistinctRulesIndependently(int findingsPerSource, int rulesPerSource)
     {
         Func<string> render = PrepareRender(CreateScaleOutcome(findingsPerSource, rulesPerSource));
-        var sarif = render();
+        string sarif = render();
         using var document = JsonDocument.Parse(sarif);
-        var run = document.RootElement.GetProperty("runs")[0];
-        var ruleIds = RuleIds(run);
-        var results = Results(run);
-        var resultRuleIds = results.Select(result => result.GetProperty("ruleId").GetString()!).ToArray();
-        var indexedResults = results.Where(result => result.TryGetProperty("ruleIndex", out _)).ToArray();
+        JsonElement run = document.RootElement.GetProperty("runs")[0];
+        string[] ruleIds = RuleIds(run);
+        JsonElement[] results = Results(run);
+        string[] resultRuleIds = results.Select(result => result.GetProperty("ruleId").GetString()!).ToArray();
+        JsonElement[] indexedResults = results.Where(result => result.TryGetProperty("ruleIndex", out _)).ToArray();
 
-        var sharedIds = Enumerable.Range(0, rulesPerSource).Select(index => $"shared-{index:D4}").ToArray();
-        var expected = sharedIds
+        string[] sharedIds = Enumerable.Range(0, rulesPerSource).Select(index => $"shared-{index:D4}").ToArray();
+        string[] expected = sharedIds
             .Concat(sharedIds.Select(id => "external-evidence:" + id))
             .Concat(Enumerable.Range(0, rulesPerSource).Select(index => $"canonical-annotation:code-{index:D4}"))
             .Concat(Enumerable.Range(0, rulesPerSource).Select(index => $"applicability-{index:D4}"))
@@ -58,7 +57,7 @@ public sealed class StructuredSarifCompositionTests
             Assert.That(indexedResults, Has.Length.EqualTo(findingsPerSource));
             foreach (JsonElement result in indexedResults)
             {
-                var ruleIndex = result.GetProperty("ruleIndex").GetInt32();
+                int ruleIndex = result.GetProperty("ruleIndex").GetInt32();
                 Assert.That(ruleIndex, Is.InRange(0, ruleIds.Length - 1));
                 Assert.That(ruleIds[ruleIndex], Is.EqualTo(result.GetProperty("ruleId").GetString()));
             }
@@ -74,8 +73,8 @@ public sealed class StructuredSarifCompositionTests
     public void MixedSources_PreserveResultOrderPropertiesAndFirstRuleDescriptors()
     {
         using var document = JsonDocument.Parse(PrepareRender(CreateCollisionOutcome())());
-        var run = document.RootElement.GetProperty("runs")[0];
-        var results = Results(run);
+        JsonElement run = document.RootElement.GetProperty("runs")[0];
+        JsonElement[] results = Results(run);
 
         Assert.Multiple(() =>
         {
@@ -120,9 +119,9 @@ public sealed class StructuredSarifCompositionTests
     public void MixedSources_ResolveEveryEmittedRuleIndexAgainstTheFinalTable()
     {
         using var document = JsonDocument.Parse(PrepareRender(CreateCollisionOutcome())());
-        var run = document.RootElement.GetProperty("runs")[0];
-        var ruleIds = RuleIds(run);
-        var results = Results(run);
+        JsonElement run = document.RootElement.GetProperty("runs")[0];
+        string[] ruleIds = RuleIds(run);
+        JsonElement[] results = Results(run);
 
         Assert.That(results.Select((result, index) => (result, index))
             .Where(item => item.result.TryGetProperty("ruleIndex", out _))
@@ -147,7 +146,7 @@ public sealed class StructuredSarifCompositionTests
             new JsonObject { ["id"] = "external-evidence:Check", ["name"] = "duplicate descriptor" },
             new JsonObject { ["id"] = "a-native" }
         ];
-        var registry = new SarifRuleRegistry();
+        SarifRuleRegistry registry = new();
         registry.Seed(rules, CancellationToken.None);
         registry.RegisterImported(rules,
             new JsonObject { ["id"] = "external-evidence:Check", ["name"] = "imported descriptor" });
@@ -160,7 +159,7 @@ public sealed class StructuredSarifCompositionTests
         var results = new JsonArray { indexedResult, unindexedResult };
         registry.SortAndRemap(rules, results, CancellationToken.None);
 
-        var finalIndex = indexedResult["ruleIndex"]!.GetValue<int>();
+        int finalIndex = indexedResult["ruleIndex"]!.GetValue<int>();
         Assert.Multiple(() =>
         {
             Assert.That(rules, Has.Count.EqualTo(4), "the imported duplicate does not replace or append its descriptor");
@@ -171,13 +170,48 @@ public sealed class StructuredSarifCompositionTests
     }
 
     [Test]
+    public void SortAndRemap_RepairsStaleExistingIndexUsingRuleId()
+    {
+        JsonArray rules =
+        [
+            new JsonObject { ["id"] = "z-native" },
+            new JsonObject { ["id"] = "a-native" },
+        ];
+        SarifRuleRegistry registry = new();
+        registry.Seed(rules, CancellationToken.None);
+        JsonObject result = new() { ["ruleId"] = "a-native", ["ruleIndex"] = 0 };
+        JsonArray results = [result];
+
+        registry.SortAndRemap(rules, results, CancellationToken.None);
+
+        int repairedIndex = result["ruleIndex"]!.GetValue<int>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Select(rule => rule!["id"]!.GetValue<string>()), Is.EqualTo(["a-native", "z-native"]));
+            Assert.That(repairedIndex, Is.EqualTo(0));
+            Assert.That(rules[repairedIndex]!["id"]!.GetValue<string>(), Is.EqualTo(result["ruleId"]!.GetValue<string>()));
+        });
+    }
+
+    [Test]
+    public void SortAndRemap_ThrowsWhenIndexedResultHasNoMatchingRuleId()
+    {
+        JsonArray rules = [new JsonObject { ["id"] = "a-native" }];
+        SarifRuleRegistry registry = new();
+        registry.Seed(rules, CancellationToken.None);
+        JsonArray results = [new JsonObject { ["ruleIndex"] = 0 }];
+
+        Assert.Throws<InvalidOperationException>(() => registry.SortAndRemap(rules, results, CancellationToken.None));
+    }
+
+    [Test]
     public void AnnotationsWithoutApplicability_SortRulesAndRemapTheirIndices()
     {
         using var document = JsonDocument.Parse(PrepareRender(CreateAnnotationOnlyOutcome())());
         JsonElement run = document.RootElement.GetProperty("runs")[0];
-        var ruleIds = RuleIds(run);
-        var results = Results(run);
-        var indexedResults = results.Where(result => result.TryGetProperty("ruleIndex", out _)).ToArray();
+        string[] ruleIds = RuleIds(run);
+        JsonElement[] results = Results(run);
+        JsonElement[] indexedResults = results.Where(result => result.TryGetProperty("ruleIndex", out _)).ToArray();
 
         Assert.Multiple(() =>
         {
@@ -192,7 +226,7 @@ public sealed class StructuredSarifCompositionTests
             Assert.That(indexedResults, Has.Length.EqualTo(2));
             foreach (JsonElement result in indexedResults)
             {
-                var ruleIndex = result.GetProperty("ruleIndex").GetInt32();
+                int ruleIndex = result.GetProperty("ruleIndex").GetInt32();
                 Assert.That(ruleIds[ruleIndex], Is.EqualTo(result.GetProperty("ruleId").GetString()));
             }
 
@@ -219,9 +253,9 @@ public sealed class StructuredSarifCompositionTests
                     """
             });
             using var document = JsonDocument.Parse(renderer.Render("sarif", true, [(Mode, CreateCollisionOutcome())]));
-            var run = document.RootElement.GetProperty("runs")[0];
-            var rules = Rules(run).ToArray();
-            var results = Results(run);
+            JsonElement run = document.RootElement.GetProperty("runs")[0];
+            JsonElement[] rules = Rules(run).ToArray();
+            JsonElement[] results = Results(run);
 
             Assert.Multiple(() =>
             {
@@ -242,32 +276,32 @@ public sealed class StructuredSarifCompositionTests
     [NonParallelizable]
     public void CaptureRendererEvidence()
     {
-        var revision = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION");
+        string? revision = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION");
         Assert.That(revision, Is.Not.Null.And.Not.Empty);
-        var toolVersion = new ArchLinterNet.Cli.Infrastructure.CliRuntime().Version;
+        string toolVersion = new Infrastructure.CliRuntime().Version;
         foreach ((int findingsPerSource, int rulesPerSource) in _shapes)
         {
-            var render = PrepareRender(CreateScaleOutcome(findingsPerSource, rulesPerSource));
+            Func<string> render = PrepareRender(CreateScaleOutcome(findingsPerSource, rulesPerSource));
             for (int warmup = 0; warmup < Warmups; warmup++)
             {
                 _ = render();
             }
 
-            var samples = new (double Milliseconds, long AllocatedBytes)[Repetitions];
-            var sarif = string.Empty;
+            (double Milliseconds, long AllocatedBytes)[] samples = new (double Milliseconds, long AllocatedBytes)[Repetitions];
+            string sarif = string.Empty;
             for (int index = 0; index < samples.Length; index++)
             {
-                var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-                var start = Stopwatch.GetTimestamp();
+                long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                long start = Stopwatch.GetTimestamp();
                 sarif = render();
-                var elapsed = Stopwatch.GetElapsedTime(start);
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
                 samples[index] = (elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
             }
 
-            var outputSha256 = Sha256(sarif);
-            var canonicalSha256 = CanonicalOutputSha256(sarif);
-            var outputUtf16Bytes = sarif.Length * sizeof(char);
-            var liveManagedDeltaBytes = MeasureRetainedManagedDelta(render);
+            string outputSha256 = Sha256(sarif);
+            string canonicalSha256 = CanonicalOutputSha256(sarif);
+            int outputUtf16Bytes = sarif.Length * sizeof(char);
+            long liveManagedDeltaBytes = MeasureRetainedManagedDelta(render);
             for (int index = 0; index < samples.Length; index++)
             {
                 TestContext.Out.WriteLine("SARIF_EVIDENCE " + JsonSerializer.Serialize(new
@@ -296,14 +330,14 @@ public sealed class StructuredSarifCompositionTests
 
     private static Func<string> PrepareRender(ValidationOutcome outcome)
     {
-        var renderer = new StructuredReportRenderer(new ArchLinterNet.Cli.Infrastructure.CliRuntime());
+        var renderer = new StructuredReportRenderer(new Infrastructure.CliRuntime());
         (string, ValidationOutcome)[] outcomes = [(Mode, outcome)];
         return () => renderer.Render("sarif", true, outcomes);
     }
 
     private static ValidationOutcome CreateScaleOutcome(int findingsPerSource, int rulesPerSource)
     {
-        var indexes = Enumerable.Range(0, findingsPerSource).Reverse().ToArray();
+        int[] indexes = Enumerable.Range(0, findingsPerSource).Reverse().ToArray();
         return CreateOutcome(
             indexes.Select(index => Native($"shared-{index % rulesPerSource:D4}", "native contract", $"Native.Type{index:D4}")).ToArray(),
             indexes.Select(index => Imported($"shared-{index % rulesPerSource:D4}", index)).ToArray(),
