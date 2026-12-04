@@ -160,12 +160,23 @@ retained bytes remain **not measured** for the candidate.
 
 ## Reproduction
 
-For baseline reproduction, check out the baseline revision in a separate worktree and
-copy only `tests/ArchLinterNet.Cli.Tests/StructuredSarifCompositionTests.cs` into that
-worktree. Run the following commands from its root. The fixture SHA-256 at capture was
-`f0fe1395a474c89927a549f84aa04416f06a14caa79ffc0392ef732471b43751`.
+The capture inputs are stored alongside the raw samples so reproduction does not depend on
+untracked files from the original runner. `candidate-fixture.txt` is the exact focused fixture
+used for both captures (SHA-256 `32cb5c5c31e2f5a7e5e8788acc152524d277d39d7636708443e8bcbe9a71131f`).
+`candidate-production.patch.gz` contains the exact production patch used for the candidate; its
+decompressed SHA-256 is `144e494bbbaa23d71bfad7875905a39dd0094c8909f0b26941df17bba3728cf8`.
+
+From a checkout containing these evidence files, create a clean worktree at the baseline and
+copy the stored fixture into it:
 
 ```sh
+source_root=$(git rev-parse --show-toplevel)
+baseline_worktree=$(mktemp -d /tmp/archlinternet-issue1136-baseline.XXXXXX)
+rmdir "$baseline_worktree"
+git worktree add --detach "$baseline_worktree" e52f60d417c3e33a5e3c5b72d86dd64a7412eb5d
+cp "$source_root/docs/internal/large-solution-benchmarking/evidence/issue-1136/candidate-fixture.txt" \
+  "$baseline_worktree/tests/ArchLinterNet.Cli.Tests/StructuredSarifCompositionTests.cs"
+cd "$baseline_worktree"
 dotnet restore tests/ArchLinterNet.Cli.Tests
 dotnet test tests/ArchLinterNet.Cli.Tests --no-restore -c Release \
   --filter 'FullyQualifiedName~StructuredSarifCompositionTests&FullyQualifiedName!~CaptureRendererEvidence&FullyQualifiedName!~SeededDescriptorTests' \
@@ -178,18 +189,20 @@ ARCH_LINTERNET_BENCHMARK_REVISION=$(git rev-parse HEAD) DOTNET_TieredCompilation
 sed -n 's/^SARIF_EVIDENCE //p' /tmp/archlinternet-issue1136-baseline.log
 ```
 
-In the candidate working tree, include the seeded-descriptor regression in the focused
-tests and run the explicit capture with the same environment. For this capture, the
-benchmark revision used `HEAD+patch.sha256.<digest>`,
-where the digest is of the tracked renderer diff followed by the untracked registry-file diff.
+The baseline index regression is expected to fail because it demonstrates the defect this
+change fixes. Apply the stored production patch in the same worktree to reproduce the candidate;
+the benchmark revision remains `baseline+patch.sha256.<digest>` and is derived from the exact
+patch bytes:
 
 ```sh
-sarif_renderer_dir=src/ArchLinterNet.Cli/Commands/Validate/Application
-git diff --binary HEAD -- "$sarif_renderer_dir/StructuredReportRenderer.cs" \
-  "$sarif_renderer_dir/ReportApplicabilityRenderer.cs" > /tmp/archlinternet-issue1136-candidate.patch
-git diff --binary --no-index -- /dev/null "$sarif_renderer_dir/SarifRuleRegistry.cs" \
-  >> /tmp/archlinternet-issue1136-candidate.patch || test "$?" -eq 1
-sarif_candidate_sha=$(shasum -a 256 /tmp/archlinternet-issue1136-candidate.patch | cut -d' ' -f1)
+candidate_patch_gz="$source_root/docs/internal/large-solution-benchmarking/evidence/issue-1136/candidate-production.patch.gz"
+candidate_patch=/tmp/archlinternet-issue1136-candidate.patch
+gzip -dc "$candidate_patch_gz" > "$candidate_patch"
+git apply "$candidate_patch"
+sarif_candidate_sha=$(shasum -a 256 "$candidate_patch" | cut -d' ' -f1)
+dotnet test tests/ArchLinterNet.Cli.Tests --no-restore -c Release \
+  --filter 'FullyQualifiedName~StructuredSarifCompositionTests&FullyQualifiedName!~CaptureRendererEvidence' \
+  --logger 'console;verbosity=normal'
 ARCH_LINTERNET_BENCHMARK_REVISION="$(git rev-parse HEAD)+patch.sha256.$sarif_candidate_sha" \
   DOTNET_TieredCompilation=0 dotnet test tests/ArchLinterNet.Cli.Tests --no-restore -c Release \
   --filter 'FullyQualifiedName~StructuredSarifCompositionTests.CaptureRendererEvidence' \

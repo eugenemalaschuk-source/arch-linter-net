@@ -64,7 +64,7 @@ internal sealed class SarifRuleRegistry
     {
         cancellationToken.ThrowIfCancellationRequested();
         JsonNode?[] descriptors = rules.ToArray();
-        var sortedIndexByAppendIndex = new int[descriptors.Length];
+        int[] sortedIndexByAppendIndex = new int[descriptors.Length];
         rules.Clear();
 
         // Keep pre-existing descriptors in stable order for equal IDs, including descriptors
@@ -99,7 +99,9 @@ internal sealed class SarifRuleRegistry
         }
     }
 
-    private int GetFirstAppendIndex(string? id) =>
-        id is not null && _indexById.TryGetValue(id, out int index) ? index
+    private int GetFirstAppendIndex(string? id)
+    {
+        return id is not null && _indexById.TryGetValue(id, out int index) ? index
             : throw new InvalidOperationException("The SARIF result has a rule index without a matching rule ID.");
+    }
 }
