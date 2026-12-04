@@ -61,17 +61,12 @@ internal static class BenchmarkFixtures
         return builder.Build();
     }
 
-    public static CelEnvironment BuildEnvironment()
-    {
-        return BuildEnvironment(objectCatalogEntryCount: 1);
-    }
-
     /// <summary>
     /// Builds an environment with the assembly object schema plus a deterministic number of
     /// same-shaped catalog entries. The context schema still uses the original "assembly" entry;
     /// the additional entries isolate catalog cardinality as the identity preparation scale.
     /// </summary>
-    public static CelEnvironment BuildEnvironment(int objectCatalogEntryCount)
+    public static CelEnvironment BuildEnvironment(int objectCatalogEntryCount = 1)
     {
         CelContextSchema schema = BuildSourceTargetSchema(out _, out _);
         return BuildEnvironment(schema, objectCatalogEntryCount);

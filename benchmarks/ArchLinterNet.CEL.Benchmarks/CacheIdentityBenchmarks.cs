@@ -41,7 +41,7 @@ namespace ArchLinterNet.CEL.Benchmarks;
 public class CacheIdentityBenchmarks
 {
     [Params(1, 4, 16)]
-    public int ObjectCatalogEntryCount { get; set; }
+    public int ObjectCatalogEntryCount;
 
     // Deliberately declared with no "target" reference so it compiles under both the full
     // source/target schema and the mismatched (source-only) schema below — see SchemaComparisonKeyA

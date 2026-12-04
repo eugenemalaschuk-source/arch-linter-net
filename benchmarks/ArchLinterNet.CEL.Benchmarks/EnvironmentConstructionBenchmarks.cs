@@ -17,7 +17,7 @@ namespace ArchLinterNet.CEL.Benchmarks;
 public class EnvironmentConstructionBenchmarks
 {
     [Params(1, 4, 16)]
-    public int ObjectCatalogEntryCount { get; set; }
+    public int ObjectCatalogEntryCount;
 
     protected EnvironmentConstructionBenchmarks()
     {
