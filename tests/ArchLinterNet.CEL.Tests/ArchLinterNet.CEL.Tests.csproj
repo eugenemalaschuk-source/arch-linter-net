@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ArchLinterNet.CEL\ArchLinterNet.CEL.csproj" />
+    <ProjectReference Include="..\..\benchmarks\ArchLinterNet.CEL.Benchmarks\ArchLinterNet.CEL.Benchmarks.csproj" />
   </ItemGroup>
 
 </Project>

@@ -94,8 +94,10 @@ public sealed class CelContextSchema
     /// <summary>
     /// Creates a new <see cref="CelEvaluationContextBuilder"/> bound to this schema.
     /// </summary>
-    public CelEvaluationContextBuilder CreateEvaluationContextBuilder() =>
-        new(this, null, Identity);
+    public CelEvaluationContextBuilder CreateEvaluationContextBuilder()
+    {
+        return new(this, null, Identity);
+    }
 
     /// <summary>
     /// Creates a new <see cref="CelEvaluationContextBuilder"/> bound to this schema, with access
@@ -103,8 +105,10 @@ public sealed class CelContextSchema
     /// </summary>
     internal CelEvaluationContextBuilder CreateEvaluationContextBuilder(
         IReadOnlyDictionary<string, CelObjectSchema> objectSchemas,
-        string environmentSchemaIdentity) =>
-        new(this, objectSchemas, environmentSchemaIdentity);
+        string environmentSchemaIdentity)
+    {
+        return new(this, objectSchemas, environmentSchemaIdentity);
+    }
 
     /// <inheritdoc/>
     public override string ToString() => SchemaId;

@@ -77,8 +77,10 @@ public sealed class CelEnvironment
     /// Creates an evaluation context builder pre-loaded with this environment's object schema
     /// catalog for full composite-type and member-type validation.
     /// </summary>
-    public CelEvaluationContextBuilder CreateEvaluationContextBuilder() =>
-        Schema.CreateEvaluationContextBuilder(ObjectSchemas, EnvironmentSchemaIdentity);
+    public CelEvaluationContextBuilder CreateEvaluationContextBuilder()
+    {
+        return Schema.CreateEvaluationContextBuilder(ObjectSchemas, EnvironmentSchemaIdentity);
+    }
 
     /// <summary>
     /// Compiles the given expression source as a boolean predicate, returning a structured result.

@@ -1,3 +1,4 @@
+using ArchLinterNet.CEL.Compilation;
 using ArchLinterNet.CEL.Diagnostics;
 using ArchLinterNet.CEL.Evaluation;
 using ArchLinterNet.CEL.Profile;
@@ -20,10 +21,10 @@ public sealed class CelEnvironmentIdentityReuseTests
             CreateLabelObjectSchema());
         string expectedIdentity = schema.ComputeEnvironmentIdentity(environment.ObjectSchemas);
 
-        var firstCompilation = environment.CompilePredicate("record.count > 0");
-        var firstContext = CreateRecordContext(environment, CelValue.Int(1));
-        var secondCompilation = environment.CompilePredicate("record.count > 0");
-        var secondContext = CreateRecordContext(environment, CelValue.Int(2));
+        CelCompilationResult<CelCompiledPredicate> firstCompilation = environment.CompilePredicate("record.count > 0");
+        CelEvaluationContext firstContext = CreateRecordContext(environment, CelValue.Int(1));
+        CelCompilationResult<CelCompiledPredicate> secondCompilation = environment.CompilePredicate("record.count > 0");
+        CelEvaluationContext secondContext = CreateRecordContext(environment, CelValue.Int(2));
 
         Assert.Multiple(() =>
         {
@@ -47,11 +48,11 @@ public sealed class CelEnvironmentIdentityReuseTests
         CelEnvironment integerCatalog = CreateEnvironment(schema, CreateRecordObjectSchema(CelType.Int));
         CelEnvironment stringCatalog = CreateEnvironment(schema, CreateRecordObjectSchema(CelType.String));
 
-        var integerCompilation = integerCatalog.CompilePredicate("true");
-        var stringCompilation = stringCatalog.CompilePredicate("true");
-        var integerContext = CreateRecordContext(integerCatalog, CelValue.Int(1));
-        var stringContext = CreateRecordContext(stringCatalog, CelValue.String("1"));
-        var mismatch = integerCompilation.Program!.Evaluate(stringContext);
+        CelCompilationResult<CelCompiledPredicate> integerCompilation = integerCatalog.CompilePredicate("true");
+        CelCompilationResult<CelCompiledPredicate> stringCompilation = stringCatalog.CompilePredicate("true");
+        CelEvaluationContext integerContext = CreateRecordContext(integerCatalog, CelValue.Int(1));
+        CelEvaluationContext stringContext = CreateRecordContext(stringCatalog, CelValue.String("1"));
+        CelEvaluationResult mismatch = integerCompilation.Program!.Evaluate(stringContext);
 
         Assert.Multiple(() =>
         {
@@ -75,11 +76,11 @@ public sealed class CelEnvironmentIdentityReuseTests
             CreateRecordSchema(),
             CreateRecordObjectSchema(CelType.Int),
             CreateLabelObjectSchema());
-        var identities = new string[128];
+        string[] identities = new string[128];
 
         Parallel.For(0, identities.Length, index =>
         {
-            var context = CreateRecordContext(environment, CelValue.Int(index));
+            CelEvaluationContext context = CreateRecordContext(environment, CelValue.Int(index));
             if (!ReferenceEquals(environment.EnvironmentSchemaIdentity, context.SchemaIdentity))
                 throw new InvalidOperationException("A context did not reuse its environment schema identity.");
 
@@ -92,11 +93,11 @@ public sealed class CelEnvironmentIdentityReuseTests
     [Test]
     public void StandaloneSchemaBuilder_UsesSchemaOnlyIdentity()
     {
-        var schemaBuilder = CelContextSchema.CreateBuilder("standalone");
+        CelContextSchemaBuilder schemaBuilder = CelContextSchema.CreateBuilder("standalone");
         schemaBuilder.AddVariable("value", CelType.Int);
         CelContextSchema schema = schemaBuilder.Build();
 
-        var context = schema.CreateEvaluationContextBuilder()
+        CelEvaluationContext context = schema.CreateEvaluationContextBuilder()
             .Set("value", CelValue.Int(1))
             .Build();
 
@@ -105,21 +106,21 @@ public sealed class CelEnvironmentIdentityReuseTests
 
     private static CelContextSchema CreateRecordSchema()
     {
-        var builder = CelContextSchema.CreateBuilder("record-schema");
+        CelContextSchemaBuilder builder = CelContextSchema.CreateBuilder("record-schema");
         builder.AddVariable("record", CelType.ObjectOf("record"));
         return builder.Build();
     }
 
     private static CelObjectSchema CreateRecordObjectSchema(CelType countType)
     {
-        var builder = CelObjectSchema.CreateBuilder("record");
+        CelObjectSchemaBuilder builder = CelObjectSchema.CreateBuilder("record");
         builder.AddMember("count", countType);
         return builder.Build();
     }
 
     private static CelObjectSchema CreateLabelObjectSchema()
     {
-        var builder = CelObjectSchema.CreateBuilder("label");
+        CelObjectSchemaBuilder builder = CelObjectSchema.CreateBuilder("label");
         builder.AddMember("text", CelType.String);
         return builder.Build();
     }
@@ -128,7 +129,7 @@ public sealed class CelEnvironmentIdentityReuseTests
         CelContextSchema schema,
         params CelObjectSchema[] objectSchemas)
     {
-        var builder = CelEnvironment.CreateBuilder(CelProfile.V1)
+        CelEnvironmentBuilder builder = CelEnvironment.CreateBuilder(CelProfile.V1)
             .WithContextSchema(schema);
         foreach (CelObjectSchema objectSchema in objectSchemas)
             builder.WithObjectSchema(objectSchema);
@@ -139,7 +140,7 @@ public sealed class CelEnvironmentIdentityReuseTests
         CelEnvironment environment,
         CelValue count)
     {
-        CelValue record = CelValue.Object(new CelObjectValue(
+        var record = CelValue.Object(new CelObjectValue(
             "record",
             new Dictionary<string, CelValue> { ["count"] = count }));
 

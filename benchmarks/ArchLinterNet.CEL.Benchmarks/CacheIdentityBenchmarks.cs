@@ -98,8 +98,10 @@ public class CacheIdentityBenchmarks
             evaluationLimitsIdentity: _environment.EvaluationLimits.ComputeIdentity());
 
     [Benchmark(Description = "Warm environment: full CompilePredicate call returning its CompilationKey")]
-    public CelCompilationKey CreateKey_ViaCompilePredicate() =>
-        _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
+    public CelCompilationKey CreateKey_ViaCompilePredicate()
+    {
+        return _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
+    }
 
     [Benchmark(Description = "CelCompilationKey.Equals — equivalent schema/source/limits")]
     public bool EqualsEquivalent() => _keyA.Equals(_keyAIdentical);

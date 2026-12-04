@@ -30,17 +30,19 @@ internal static class BenchmarkFixtures
     public const string UnboundMemberPredicateSource = "source.doesNotExist == 'x'";
 
     public static CelObjectSchema BuildAssemblyObjectSchema()
-        => BuildAssemblyObjectSchema(AssemblySchemaName);
+    {
+        return BuildAssemblyObjectSchema(AssemblySchemaName);
+    }
 
     /// <summary>
     /// Builds an object schema with the same five-member shape as the assembly schema but an
     /// independently supplied type ID. Used to scale environment catalogs without changing the
     /// per-entry member shape.
     /// </summary>
-    public static CelObjectSchema BuildAssemblyObjectSchema(string objectTypeId)
+    private static CelObjectSchema BuildAssemblyObjectSchema(string objectTypeId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectTypeId);
-        var builder = CelObjectSchema.CreateBuilder(objectTypeId);
+        CelObjectSchemaBuilder builder = CelObjectSchema.CreateBuilder(objectTypeId);
         builder.AddMember("role", CelType.String);
         builder.AddMember("namespace", CelType.String);
         builder.AddMember("name", CelType.String);
@@ -60,7 +62,9 @@ internal static class BenchmarkFixtures
     }
 
     public static CelEnvironment BuildEnvironment()
-        => BuildEnvironment(objectCatalogEntryCount: 1);
+    {
+        return BuildEnvironment(objectCatalogEntryCount: 1);
+    }
 
     /// <summary>
     /// Builds an environment with the assembly object schema plus a deterministic number of
@@ -69,7 +73,7 @@ internal static class BenchmarkFixtures
     /// </summary>
     public static CelEnvironment BuildEnvironment(int objectCatalogEntryCount)
     {
-        var schema = BuildSourceTargetSchema(out _, out _);
+        CelContextSchema schema = BuildSourceTargetSchema(out _, out _);
         return BuildEnvironment(schema, objectCatalogEntryCount);
     }
 
@@ -79,7 +83,7 @@ internal static class BenchmarkFixtures
         out CelVariable source,
         out CelVariable target)
     {
-        var schema = BuildSourceTargetSchema(out source, out target);
+        CelContextSchema schema = BuildSourceTargetSchema(out source, out target);
         return BuildEnvironment(schema, objectCatalogEntryCount);
     }
 
@@ -87,7 +91,7 @@ internal static class BenchmarkFixtures
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(objectCatalogEntryCount, 1);
 
-        var builder = CelEnvironment.CreateBuilder(CelProfile.V1)
+        CelEnvironmentBuilder builder = CelEnvironment.CreateBuilder(CelProfile.V1)
             .WithContextSchema(schema);
 
         for (int index = 0; index < objectCatalogEntryCount; index++)
