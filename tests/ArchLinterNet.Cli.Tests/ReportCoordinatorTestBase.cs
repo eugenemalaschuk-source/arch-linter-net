@@ -78,6 +78,11 @@ internal abstract class ReportCoordinatorTestBase
         public void MakeUnwritable(string path, FailPhase phase = FailPhase.Write) =>
             _failOn.Add(new FailEntry(path, phase));
 
+        public void SeedFile(string path, string content)
+        {
+            _tempContents[path] = content;
+        }
+
         public bool FileExists(string path) => _tempContents.ContainsKey(path);
 
         public string ReadAllText(string path) => _tempContents.TryGetValue(path, out string? content) ? content : string.Empty;
@@ -175,6 +180,10 @@ internal abstract class ReportCoordinatorTestBase
 
         public Action? OnFormatResultForCiArtifacts { get; set; }
 
+        public Action? OnFormatResultAsSarif { get; init; }
+
+        public string SarifOutput { get; init; } = "{\"version\":\"2.1.0\",\"runs\":[]}";
+
         public string Version => "1.2.3";
 
         public ValidationOutcome Validate(ValidationRequest request, ValidationTiming? timing) =>
@@ -211,7 +220,8 @@ internal abstract class ReportCoordinatorTestBase
             IReadOnlyCollection<BuildStatePreflightDiagnostic> preflightDiagnostics)
         {
             SarifCallCount++;
-            return "{\"version\":\"2.1.0\",\"runs\":[]}";
+            OnFormatResultAsSarif?.Invoke();
+            return SarifOutput;
         }
 
         public string FormatBuildStatePreflightForHumans(IReadOnlyCollection<BuildStatePreflightDiagnostic> diagnostics) =>

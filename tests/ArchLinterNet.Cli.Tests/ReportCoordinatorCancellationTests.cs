@@ -238,4 +238,45 @@ internal sealed class ReportCoordinatorCancellationTests : ReportCoordinatorTest
                 "the audit mode's JSON must not be rendered once cancellation was observed after strict rendered");
         });
     }
+
+    [Test]
+    public void RouteSingleOutcome_CancelledDuringSarifComposition_PreservesExistingReportFile()
+    {
+        using CancellationTokenSource cancellation = new();
+        var runtime = new CountingRuntime
+        {
+            OnFormatResultAsSarif = cancellation.Cancel,
+            SarifOutput = """
+                {"version":"2.1.0","runs":[{"tool":{"driver":{"name":"fixture","rules":[{"id":"native"}]}},"results":[]}]}
+                """,
+        };
+        var console = new CapturingConsole();
+        var fileSystem = new StubFileSystem();
+        fileSystem.SeedFile("results.sarif", "previous SARIF report");
+        var coordinator = new ReportCoordinator(runtime, console, fileSystem);
+        ValidationOutcome outcome = PassedOutcome with
+        {
+            CanonicalAnnotationDiagnostics =
+            [
+                ArchitectureCanonicalAnnotationDiagnostic.Create(
+                    "Subject", "CODE", "Diagnostic message.", "Example.AnnotationAttribute"),
+            ],
+        };
+
+        RouteResult result = coordinator.RouteSingleOutcome(
+            "human", "strict", outcome,
+            [new ReportSink("sarif", ReportDestinationType.File, "results.sarif")],
+            cancellationToken: cancellation.Token);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Cancelled, Is.True);
+            Assert.That(result.RenderedFormats, Is.Empty);
+            Assert.That(runtime.SarifCallCount, Is.EqualTo(1));
+            Assert.That(console.OutputText, Is.Empty);
+            Assert.That(fileSystem.TempPaths, Is.Empty);
+            Assert.That(fileSystem.TargetPaths, Is.Empty);
+            Assert.That(fileSystem.ReadAllText("results.sarif"), Is.EqualTo("previous SARIF report"));
+        });
+    }
 }

@@ -267,7 +267,9 @@ internal static class ReportApplicabilityRenderer
     internal static string AddAssessmentCompletionToSarif(
         string json,
         ArchitectureAssessmentCompletionEvidence? completion,
-        ArchitectureApplicabilityProjection? projection = null)
+        ArchitectureApplicabilityProjection? projection,
+        SarifRuleRegistry? primaryRegistry,
+        CancellationToken cancellationToken)
     {
         completion = projection?.Completion ?? completion;
         if (completion is null)
@@ -285,6 +287,19 @@ internal static class ReportApplicabilityRenderer
         else
         {
             AddCompletionToSarifRuns(runs, completion, projection);
+        }
+
+        if (projection is not null)
+        {
+            for (int index = 0; index < runs.Count; index++)
+            {
+                if (runs[index] is JsonObject run)
+                {
+                    SarifRuleRegistry registry = index == 0 && primaryRegistry is not null
+                        ? primaryRegistry : new SarifRuleRegistry();
+                    AddApplicabilityFindingsToSarifRun(run, projection, registry, cancellationToken);
+                }
+            }
         }
 
         return payload.ToJsonString();
@@ -343,7 +358,6 @@ internal static class ReportApplicabilityRenderer
             },
         };
         runs.Add(run);
-        AddApplicabilityFindingsToSarifRun(run, projection);
     }
 
     private static void AddCompletionToSarifRuns(
@@ -361,16 +375,14 @@ internal static class ReportApplicabilityRenderer
             JsonObject properties = runObject[PropertiesPropertyName] as JsonObject ?? new JsonObject();
             runObject[PropertiesPropertyName] = properties;
             properties["arch_linter_net.assessment_completion"] = BuildAssessmentCompletionJson(completion, projection);
-            if (projection is not null)
-            {
-                AddApplicabilityFindingsToSarifRun(runObject, projection);
-            }
         }
     }
 
     private static void AddApplicabilityFindingsToSarifRun(
         JsonObject run,
-        ArchitectureApplicabilityProjection projection)
+        ArchitectureApplicabilityProjection projection,
+        SarifRuleRegistry registry,
+        CancellationToken cancellationToken)
     {
         JsonArray results = run["results"] as JsonArray ?? new JsonArray();
         run["results"] = results;
@@ -380,9 +392,12 @@ internal static class ReportApplicabilityRenderer
         tool["driver"] = driver;
         run["tool"] = tool;
         JsonArray rules = driver["rules"] as JsonArray ?? new JsonArray();
+        driver["rules"] = rules;
+        registry.Seed(rules, cancellationToken);
 
         foreach (ArchitectureFinding finding in projection.Findings)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (finding.Details is not ArchitectureApplicabilityDiagnostic diagnostic)
             {
                 throw new InvalidOperationException(
@@ -390,33 +405,12 @@ internal static class ReportApplicabilityRenderer
             }
 
             string ruleId = finding.ContractId ?? finding.ContractName;
-            if (!rules.Any(rule => rule is JsonObject ruleObject
-                && string.Equals(ruleObject["id"]?.GetValue<string>(), ruleId, StringComparison.Ordinal)))
-            {
-                rules.Add(new JsonObject
-                {
-                    ["id"] = ruleId,
-                    ["shortDescription"] = new JsonObject { ["text"] = diagnostic.Family },
-                });
-            }
+            registry.Register(rules, ruleId, diagnostic.Family);
 
             results.Add(BuildApplicabilitySarifResult(finding, diagnostic, ruleId));
         }
 
-        // The Core SARIF formatter orders rules by rule id. Reapply that ordering after adding
-        // projected rules while retaining the existing result order and its normal finding
-        // property envelope.
-        JsonArray orderedRules = new();
-        foreach (JsonNode? rule in rules
-            .OfType<JsonObject>()
-            .OrderBy(rule => rule["id"]?.GetValue<string>(), StringComparer.Ordinal))
-        {
-            // JsonNode instances may have only one parent. Preserve their canonical contents
-            // while producing the ordered replacement array.
-            orderedRules.Add(rule.DeepClone());
-        }
-
-        driver["rules"] = orderedRules;
+        registry.SortAndRemap(rules, results, cancellationToken);
     }
 
     private static JsonObject BuildApplicabilitySarifResult(

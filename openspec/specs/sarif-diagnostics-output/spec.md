@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change add-sarif-diagnostics-output. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: SARIF envelope shape
 The system SHALL render a valid SARIF 2.1.0 document with `version: "2.1.0"`, a `$schema` pointing at the SARIF 2.1.0 schema, and a single `runs` entry whose `tool.driver.name` identifies the CLI.
 
@@ -70,7 +72,7 @@ The SARIF formatter SHALL populate `result.locations[*].logicalLocations` with a
 - **THEN** the corresponding SARIF result includes a `locations` entry with `logicalLocations[0].fullyQualifiedName` equal to the cycle path
 
 ### Requirement: SARIF output is deterministically ordered
-The SARIF formatter SHALL order `results` by contract ID, then source identifier, then forbidden namespace, and SHALL order `tool.driver.rules` alphabetically by rule ID.
+The SARIF formatter SHALL order `results` by contract ID, then source identifier, then forbidden namespace, and SHALL order `tool.driver.rules` alphabetically by rule ID. When a result carries `ruleIndex`, the final rule at that index SHALL have an ID equal to the result's `ruleId`.
 
 #### Scenario: Stable ordering across repeated runs
 - **WHEN** the same validation outcome is formatted as SARIF twice
@@ -79,6 +81,11 @@ The SARIF formatter SHALL order `results` by contract ID, then source identifier
 #### Scenario: Mixed violation kinds are ordered together
 - **WHEN** the validation outcome contains a mix of dependency, external-dependency, and cycle diagnostics
 - **THEN** the SARIF `results` array is sorted by `(ruleId, sourceIdentifier, category)` regardless of diagnostic kind
+
+#### Scenario: Composed rule indices remain valid after final ordering
+- **WHEN** a validation report composes native, applicability, imported, and canonical-annotation diagnostics and orders its rule table
+- **THEN** every result with a `ruleIndex` resolves to the rule whose ID matches that result's `ruleId`
+- **AND** result order and diagnostic properties are preserved
 
 ### Requirement: SARIF scope excludes policy-level diagnostics
 The SARIF formatter SHALL render only violations and cycles as SARIF results. It SHALL NOT render coverage findings, unmatched-ignored-violations, or policy-consistency findings as SARIF results.
