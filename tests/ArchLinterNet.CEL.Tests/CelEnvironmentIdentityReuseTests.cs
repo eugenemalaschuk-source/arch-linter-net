@@ -97,10 +97,10 @@ public sealed class CelEnvironmentIdentityReuseTests
             CreateRecordSchema(),
             CreateRecordObjectSchema(CelType.Int),
             CreateLabelObjectSchema());
-        const int compilationCount = 128;
-        string[] identities = new string[compilationCount * 2];
+        const int CompilationCount = 128;
+        string[] identities = new string[CompilationCount * 2];
 
-        Parallel.For(0, compilationCount, index =>
+        Parallel.For(0, CompilationCount, index =>
         {
             CelCompilationResult<CelCompiledPredicate> predicate =
                 environment.CompilePredicate("record.count > 0");
