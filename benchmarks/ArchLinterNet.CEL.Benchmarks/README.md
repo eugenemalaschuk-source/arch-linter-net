@@ -36,6 +36,42 @@ A `-c Release` build is required — BenchmarkDotNet refuses to run unoptimized 
 | `ConcurrencyBenchmarks` | Sequential vs. concurrent (`Parallel.For`) evaluation of one immutable compiled predicate across independent, per-task evaluation contexts. |
 | `ApiScenarioBenchmarks` | Deterministic, self-calibrating `BudgetExceeded` and `SchemaMismatch` diagnostic paths, and the safe-default `Evaluate(context)` overload vs. the explicit-limits overload. |
 
+### Object-catalog identity scale
+
+The environment, context-construction, and cache-identity classes parameterize the immutable
+object-schema catalog at `S=1/4/16` entries. The catalog keeps a fixed five-member schema shape per
+entry; the first entry is the `assembly` type used by the representative source/target context,
+while additional uniquely named entries remain unused by the expression. This changes catalog
+cardinality and serialized identity length without changing the context's variable count or the
+per-entry member count.
+
+Use the existing methods together to separate cold environment setup, warm full context creation,
+builder construction, the isolated raw-key construction baseline, and the real public compile path
+that returns its `CompilationKey`:
+
+```
+dotnet run -c Release --project benchmarks/ArchLinterNet.CEL.Benchmarks -- --filter '*EnvironmentConstructionBenchmarks.BuildFullEnvironment*' '*EnvironmentConstructionBenchmarks.BuildColdPredicateContextAndEvaluate*' '*ContextConstructionBenchmarks.BuildContext_StableHandles*' '*ContextConstructionBenchmarks.ConstructBuilderOnly_WithObjectCatalog*' '*CacheIdentityBenchmarks.ConstructKeyIsolated*' '*CacheIdentityBenchmarks.CreateKey_ViaCompilePredicate*' --job short
+```
+
+`BuildContext_StableHandles` includes builder creation, both typed `Set()` calls, and `Build()`;
+its values and environment are prepared outside the timed method. The public compile measurement
+uses the prebuilt environment for each operation and returns the real key from
+`CompilePredicate`; it includes tokenization, parsing, and binding. `ConstructKeyIsolated` remains a
+raw identity/key-construction comparator and directly calls the internal identity method, so the
+public compile-path row is the relevant end-to-end compilation comparison when implementation
+details change. All rows use the existing `MemoryDiagnoser` for per-operation allocations and GC
+counts; this suite does not measure retained or peak heap memory.
+
+`EnvironmentConstructionBenchmarks.BuildColdPredicateContextAndEvaluate` measures one complete
+first-use workflow per operation: a fresh S-sized environment, public `CompilePredicate`, full
+source/target value and context construction, then one evaluation whose result is returned to
+BenchmarkDotNet. Filter to this method alone to capture the cold end-to-end baseline across the
+three catalog sizes:
+
+```
+dotnet run -c Release --project benchmarks/ArchLinterNet.CEL.Benchmarks -- --filter '*EnvironmentConstructionBenchmarks.BuildColdPredicateContextAndEvaluate*' --job short --allStats
+```
+
 ## Design constraints this suite follows
 
 - Every scenario benchmark uses the same public safe API real consumers use

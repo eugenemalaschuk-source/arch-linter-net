@@ -46,6 +46,9 @@ public sealed class CelEnvironment
     /// </summary>
     public IReadOnlyDictionary<string, CelObjectSchema> ObjectSchemas { get; }
 
+    /// <summary>Gets the prepared structural identity for this schema and its frozen object catalog.</summary>
+    internal string EnvironmentSchemaIdentity { get; }
+
     internal CelEnvironment(
         CelProfile profile,
         CelContextSchema schema,
@@ -58,6 +61,7 @@ public sealed class CelEnvironment
         CompilationLimits = limits;
         EvaluationLimits = evaluationLimits;
         ObjectSchemas = objectSchemas;
+        EnvironmentSchemaIdentity = schema.ComputeEnvironmentIdentity(objectSchemas);
     }
 
     /// <summary>
@@ -73,8 +77,10 @@ public sealed class CelEnvironment
     /// Creates an evaluation context builder pre-loaded with this environment's object schema
     /// catalog for full composite-type and member-type validation.
     /// </summary>
-    public CelEvaluationContextBuilder CreateEvaluationContextBuilder() =>
-        Schema.CreateEvaluationContextBuilder(ObjectSchemas);
+    public CelEvaluationContextBuilder CreateEvaluationContextBuilder()
+    {
+        return Schema.CreateEvaluationContextBuilder(ObjectSchemas, EnvironmentSchemaIdentity);
+    }
 
     /// <summary>
     /// Compiles the given expression source as a boolean predicate, returning a structured result.
@@ -139,7 +145,7 @@ public sealed class CelEnvironment
         new(
             normalizedSource: source,
             profileId: Profile.Id,
-            schemaIdentity: Schema.ComputeEnvironmentIdentity(ObjectSchemas),
+            schemaIdentity: EnvironmentSchemaIdentity,
             requiredResultType: resultType,
             compilationLimitsIdentity: CompilationLimits.ComputeIdentity(),
             evaluationLimitsIdentity: EvaluationLimits.ComputeIdentity());

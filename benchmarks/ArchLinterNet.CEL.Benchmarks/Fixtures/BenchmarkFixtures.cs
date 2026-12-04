@@ -31,7 +31,18 @@ internal static class BenchmarkFixtures
 
     public static CelObjectSchema BuildAssemblyObjectSchema()
     {
-        var builder = CelObjectSchema.CreateBuilder(AssemblySchemaName);
+        return BuildAssemblyObjectSchema(AssemblySchemaName);
+    }
+
+    /// <summary>
+    /// Builds an object schema with the same five-member shape as the assembly schema but an
+    /// independently supplied type ID. Used to scale environment catalogs without changing the
+    /// per-entry member shape.
+    /// </summary>
+    private static CelObjectSchema BuildAssemblyObjectSchema(string objectTypeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectTypeId);
+        CelObjectSchemaBuilder builder = CelObjectSchema.CreateBuilder(objectTypeId);
         builder.AddMember("role", CelType.String);
         builder.AddMember("namespace", CelType.String);
         builder.AddMember("name", CelType.String);
@@ -50,14 +61,43 @@ internal static class BenchmarkFixtures
         return builder.Build();
     }
 
-    public static CelEnvironment BuildEnvironment()
+    /// <summary>
+    /// Builds an environment with the assembly object schema plus a deterministic number of
+    /// same-shaped catalog entries. The context schema still uses the original "assembly" entry;
+    /// the additional entries isolate catalog cardinality as the identity preparation scale.
+    /// </summary>
+    public static CelEnvironment BuildEnvironment(int objectCatalogEntryCount = 1)
     {
-        var schema = BuildSourceTargetSchema(out _, out _);
-        var objectSchema = BuildAssemblyObjectSchema();
-        return CelEnvironment.CreateBuilder(CelProfile.V1)
-            .WithContextSchema(schema)
-            .WithObjectSchema(objectSchema)
-            .Build();
+        CelContextSchema schema = BuildSourceTargetSchema(out _, out _);
+        return BuildEnvironment(schema, objectCatalogEntryCount);
+    }
+
+    /// <summary>Builds a scaled catalog environment and returns the schema handles used by its context.</summary>
+    public static CelEnvironment BuildEnvironment(
+        int objectCatalogEntryCount,
+        out CelVariable source,
+        out CelVariable target)
+    {
+        CelContextSchema schema = BuildSourceTargetSchema(out source, out target);
+        return BuildEnvironment(schema, objectCatalogEntryCount);
+    }
+
+    private static CelEnvironment BuildEnvironment(CelContextSchema schema, int objectCatalogEntryCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(objectCatalogEntryCount, 1);
+
+        CelEnvironmentBuilder builder = CelEnvironment.CreateBuilder(CelProfile.V1)
+            .WithContextSchema(schema);
+
+        for (int index = 0; index < objectCatalogEntryCount; index++)
+        {
+            string objectTypeId = index == 0
+                ? AssemblySchemaName
+                : $"assembly-catalog-{index:D4}";
+            builder.WithObjectSchema(BuildAssemblyObjectSchema(objectTypeId));
+        }
+
+        return builder.Build();
     }
 
     public static CelObjectValue BuildAssemblyObject(string role, string @namespace, string name, bool serviceLike)

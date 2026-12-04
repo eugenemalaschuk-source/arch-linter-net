@@ -40,6 +40,13 @@ namespace ArchLinterNet.CEL.Benchmarks;
 [MemoryDiagnoser]
 public class CacheIdentityBenchmarks
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ReSharper",
+        "UnassignedField.Global",
+        Justification = "BenchmarkDotNet assigns [Params] fields through reflection before each benchmark case.")]
+    [Params(1, 4, 16)]
+    public int ObjectCatalogEntryCount;
+
     // Deliberately declared with no "target" reference so it compiles under both the full
     // source/target schema and the mismatched (source-only) schema below — see SchemaComparisonKeyA
     // / SchemaComparisonKeyB in Setup: EqualsDifferentSchema needs the exact same NormalizedSource
@@ -58,7 +65,7 @@ public class CacheIdentityBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _environment = BenchmarkFixtures.BuildEnvironment();
+        _environment = BenchmarkFixtures.BuildEnvironment(ObjectCatalogEntryCount);
         _keyA = _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
         _keyAIdentical = _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
 
@@ -81,9 +88,9 @@ public class CacheIdentityBenchmarks
         };
     }
 
-    // Mirrors exactly what CelEnvironment.BuildKey computes internally on every CompilePredicate/
-    // Compile call — schema/limits identity strings plus key construction — with tokenize/parse/
-    // bind excluded, isolating cache-key creation cost from full-compile cost.
+    // Recomputes the schema/limits identity strings before key construction as a pre-optimization
+    // control. The current public path is measured by CreateKey_ViaCompilePredicate; tokenize,
+    // parse, and bind are excluded here to isolate repeated identity preparation and key creation.
     [Benchmark(Description = "Isolated cache-key creation (schema/limits identity + CelCompilationKey ctor, no tokenize/parse/bind)")]
     public CelCompilationKey ConstructKeyIsolated() =>
         new(
@@ -94,9 +101,11 @@ public class CacheIdentityBenchmarks
             compilationLimitsIdentity: _environment.CompilationLimits.ComputeIdentity(),
             evaluationLimitsIdentity: _environment.EvaluationLimits.ComputeIdentity());
 
-    [Benchmark(Description = "CelCompilationKey via the only public path: full CompilePredicate call")]
-    public CelCompilationKey CreateKey_ViaCompilePredicate() =>
-        _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
+    [Benchmark(Description = "Warm environment: full CompilePredicate call returning its CompilationKey")]
+    public CelCompilationKey CreateKey_ViaCompilePredicate()
+    {
+        return _environment.CompilePredicate(BenchmarkFixtures.RepresentativePredicateSource).CompilationKey;
+    }
 
     [Benchmark(Description = "CelCompilationKey.Equals — equivalent schema/source/limits")]
     public bool EqualsEquivalent() => _keyA.Equals(_keyAIdentical);
