@@ -4,96 +4,95 @@ using ArchLinterNet.Core.Scanning;
 
 namespace ArchLinterNet.Core.Execution;
 
-// Recovers the topology subject for each cached external-dependency fact and emits the matching
-// group names. External facts and source completeness are already session-owned; this calculator
-// only binds them to the supplied metric topology projection.
 internal static class ArchitectureExternalDependencyMetricCalculator
 {
-    // The method remains a focused seam for tests of source identity recovery. Its result is raw
-    // evidence; ArchitectureMetricEvaluator owns normalization and final metric construction.
     internal static ArchitectureMetricRawEvidence ExternalGroups(
         ArchitectureAnalysisSession session,
         ArchitectureTopologyEvaluator.Projection topology,
         string node,
         IReadOnlyList<ArchitectureExternalDependencyFact> facts,
-        IReadOnlySet<Type>? incompleteSourceTypes = null)
+        IReadOnlySet<Type>? incompleteSourceTypes = null,
+        Prepared? prepared = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(facts);
-
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification[]> classificationsByIdentity =
-            topology.Classifications
-                .GroupBy(classification => classification.Subject.Identity, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-
-        if (HasIncompleteRequiredSource(session, topology, classificationsByIdentity, node, incompleteSourceTypes))
-        {
-            return new ArchitectureMetricRawEvidence(
-                node, null, [ArchitectureApplicabilityReasonCodes.MissingRequiredInput], new List<string>());
-        }
-
-        List<string> reasons = new();
-        List<string> contributors = new();
-        foreach (ArchitectureExternalDependencyFact fact in facts)
-        {
-            CollectFactEvidence(session, topology, classificationsByIdentity, node, fact, reasons, contributors);
-        }
-
-        return new ArchitectureMetricRawEvidence(node, null, reasons, contributors);
+        return (prepared ?? new Prepared(session, topology, facts, incompleteSourceTypes)).Calculate(node);
     }
 
-    private static bool HasIncompleteRequiredSource(
-        ArchitectureAnalysisSession session,
-        ArchitectureTopologyEvaluator.Projection topology,
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification[]> classificationsByIdentity,
-        string node,
-        IReadOnlySet<Type>? incompleteSourceTypes) =>
-        incompleteSourceTypes != null && incompleteSourceTypes.Any(sourceType =>
-            FindClassifications(classificationsByIdentity, topology, sourceType, session).Any(source =>
-                source.Disposition == ArchitectureTopologyEvaluator.Disposition.Mapped
-                && source.NodeIds.Contains(node, StringComparer.Ordinal)));
-
-    private static void CollectFactEvidence(
-        ArchitectureAnalysisSession session,
-        ArchitectureTopologyEvaluator.Projection topology,
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification[]> classificationsByIdentity,
-        string node,
-        ArchitectureExternalDependencyFact fact,
-        List<string> reasons,
-        List<string> contributors)
+    // Bind each source type once. Retain facts and their actual mapped memberships, without
+    // expanding combinations of groups or metric definitions.
+    internal sealed class Prepared
     {
-        foreach (ArchitectureTopologyEvaluator.SubjectClassification source in FindClassifications(
-                     classificationsByIdentity, topology, fact.SourceType, session))
+        private readonly ArchitectureAnalysisSession _session;
+        private readonly ArchitectureTopologyEvaluator.Projection _topology;
+        private readonly ILookup<string, (ArchitectureExternalDependencyFact Fact,
+            ArchitectureTopologyEvaluator.SubjectClassification Source)> _factsByNode;
+        private readonly HashSet<string> _incompleteNodes = new(StringComparer.Ordinal);
+
+        internal Prepared(
+            ArchitectureAnalysisSession session,
+            ArchitectureTopologyEvaluator.Projection topology,
+            IReadOnlyList<ArchitectureExternalDependencyFact> facts,
+            IReadOnlySet<Type>? incompleteSourceTypes,
+            ArchitectureMetricFactIndex? index = null,
+            IReadOnlySet<string>? requestedNodes = null)
         {
-            if (source.Disposition != ArchitectureTopologyEvaluator.Disposition.Mapped
-                || !source.NodeIds.Contains(node, StringComparer.Ordinal))
+            _session = session;
+            _topology = topology;
+            index ??= new ArchitectureMetricFactIndex(topology, []);
+            Dictionary<Type, ArchitectureTopologyEvaluator.SubjectClassification[]> sources = new();
+            ArchitectureTopologyEvaluator.SubjectClassification[] Find(Type type)
             {
-                continue;
+                if (!sources.TryGetValue(type, out var matches))
+                {
+                    string identity = ResolveMetricSubjectIdentity(topology, type, session);
+                    matches = index.ForIdentity(identity)
+                        .Where(c => c.Disposition == ArchitectureTopologyEvaluator.Disposition.Mapped).ToArray();
+                    sources.Add(type, matches);
+                }
+
+                return matches;
             }
 
-            if (topology.Topology.SubjectKind == "project"
-                && !ArchitectureTopologyMetricCalculator.HasCanonicalProjectOwner(session, source.Subject))
+            if (incompleteSourceTypes is not null)
             {
-                reasons.Add(ArchitectureApplicabilityReasonCodes.MissingRequiredInput);
+                foreach (Type type in incompleteSourceTypes)
+                    foreach (var source in Find(type))
+                        _incompleteNodes.UnionWith(source.NodeIds);
             }
-            else
-            {
-                contributors.Add(fact.GroupName);
-            }
+
+            var entries = new List<(string Node, ArchitectureExternalDependencyFact Fact,
+                ArchitectureTopologyEvaluator.SubjectClassification Source)>();
+            foreach (ArchitectureExternalDependencyFact fact in facts)
+                foreach (var source in Find(fact.SourceType))
+                    foreach (string node in source.NodeIds.Distinct(StringComparer.Ordinal))
+                    {
+                        if (requestedNodes is null || requestedNodes.Contains(node))
+                            entries.Add((node, fact, source));
+                    }
+
+            _factsByNode = entries.ToLookup(e => e.Node, e => (e.Fact, e.Source), StringComparer.Ordinal);
         }
-    }
 
-    private static ArchitectureTopologyEvaluator.SubjectClassification[] FindClassifications(
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification[]> classificationsByIdentity,
-        ArchitectureTopologyEvaluator.Projection topology,
-        Type sourceType,
-        ArchitectureAnalysisSession session)
-    {
-        string identity = ResolveMetricSubjectIdentity(topology, sourceType, session);
-        return classificationsByIdentity.TryGetValue(identity, out ArchitectureTopologyEvaluator.SubjectClassification[]? classifications)
-            ? classifications
-            : Array.Empty<ArchitectureTopologyEvaluator.SubjectClassification>();
+        internal ArchitectureMetricRawEvidence Calculate(string node)
+        {
+            if (_incompleteNodes.Contains(node))
+                return new(node, null, [ArchitectureApplicabilityReasonCodes.MissingRequiredInput], Array.Empty<string>());
+
+            List<string> reasons = new();
+            List<string> contributors = new();
+            foreach (var (fact, source) in _factsByNode[node])
+            {
+                if (_topology.Topology.SubjectKind == "project"
+                    && !ArchitectureTopologyMetricCalculator.HasCanonicalProjectOwner(_session, source.Subject))
+                    reasons.Add(ArchitectureApplicabilityReasonCodes.MissingRequiredInput);
+                else
+                    contributors.Add(fact.GroupName);
+            }
+
+            return new(node, null, reasons, contributors);
+        }
     }
 
     private static string ResolveMetricSubjectIdentity(
@@ -110,14 +109,10 @@ internal static class ArchitectureExternalDependencyMetricCalculator
             "type" => fullTypeName,
             "namespace" => ArchitectureTypeNames.SafeNamespace(sourceType),
             "project" => project,
-            "assembly" => ArchitectureTypeNames.SafeAssemblyName(sourceType) ?? string.Empty,
+            "assembly" => assembly,
             _ => string.Empty,
         };
         return ArchitectureTopologyMetricObserver.BuildMetricSubjectIdentity(
-            topology.Topology.SubjectKind,
-            project,
-            assembly,
-            canonicalAssemblyIdentity,
-            subject);
+            topology.Topology.SubjectKind, project, assembly, canonicalAssemblyIdentity, subject);
     }
 }

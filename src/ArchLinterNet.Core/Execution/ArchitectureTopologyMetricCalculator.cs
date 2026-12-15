@@ -14,7 +14,8 @@ internal static class ArchitectureTopologyMetricCalculator
         ArchitectureMetricDefinition definition,
         ArchitectureTopologyEvaluator.Projection topology,
         string node,
-        IReadOnlyCollection<ArchitectureTopologyEvaluator.SubjectClassification> scoped)
+        IReadOnlyCollection<ArchitectureTopologyEvaluator.SubjectClassification> scoped,
+        ArchitectureMetricFactIndex? index = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(definition);
@@ -26,7 +27,7 @@ internal static class ArchitectureTopologyMetricCalculator
             ArchitectureMetricKinds.TopologyTypeCount => TypeCount(node, scoped),
             ArchitectureMetricKinds.ComponentFootprintCount => ComponentFootprint(session, definition, node, scoped),
             ArchitectureMetricKinds.IncomingComponentCount or ArchitectureMetricKinds.OutgoingComponentCount =>
-                ComponentRelations(session, topology, node, definition.Kind),
+                ComponentRelations(session, topology, node, definition.Kind, index ?? new(topology, [definition])),
             _ => throw new ArgumentException($"Unsupported topology metric kind '{definition.Kind}'.", nameof(definition)),
         };
     }
@@ -77,16 +78,13 @@ internal static class ArchitectureTopologyMetricCalculator
         ArchitectureAnalysisSession session,
         ArchitectureTopologyEvaluator.Projection topology,
         string node,
-        string kind)
+        string kind,
+        ArchitectureMetricFactIndex index)
     {
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification> classes =
-            topology.Classifications.ToDictionary(
-                classification => classification.Subject.Identity,
-                StringComparer.Ordinal);
         bool outgoing = kind == ArchitectureMetricKinds.OutgoingComponentCount;
         List<string> reasons = new();
         List<string> contributors = new();
-        if (HasIncompleteRequiredRelationSource(topology, classes, node, outgoing))
+        if (index.HasIncompleteRelations(node, outgoing))
         {
             // An omitted direct edge from a selected outgoing source or any mapped incoming source
             // can change this component's relation universe. Do not retain known edges once their
@@ -95,8 +93,8 @@ internal static class ArchitectureTopologyMetricCalculator
             return new ArchitectureMetricRawEvidence(node, null, reasons, contributors);
         }
 
-        ComponentRelationsContext context = new(session, topology, classes, node, outgoing);
-        foreach (ArchitectureTopologyObservedDependency dependency in topology.Dependencies)
+        ComponentRelationsContext context = new(session, topology, index, node, outgoing);
+        foreach (ArchitectureTopologyObservedDependency dependency in index.Dependencies(node, outgoing))
         {
             EvaluateDependency(context, dependency, reasons, contributors);
         }
@@ -104,22 +102,12 @@ internal static class ArchitectureTopologyMetricCalculator
         return new ArchitectureMetricRawEvidence(node, null, reasons, contributors);
     }
 
-    private static bool HasIncompleteRequiredRelationSource(
-        ArchitectureTopologyEvaluator.Projection topology,
-        Dictionary<string, ArchitectureTopologyEvaluator.SubjectClassification> classes,
-        string node,
-        bool outgoing) =>
-        topology.IncompleteDependencySourceIdentities.Any(identity =>
-            classes.TryGetValue(identity, out ArchitectureTopologyEvaluator.SubjectClassification? source)
-            && source.Disposition == ArchitectureTopologyEvaluator.Disposition.Mapped
-            && (!outgoing || source.NodeIds.Contains(node, StringComparer.Ordinal)));
-
     // Bundles the per-node relation-evaluation inputs so EvaluateDependency stays within the
     // reviewed parameter-count budget while remaining a pure per-dependency evidence step.
     private sealed record ComponentRelationsContext(
         ArchitectureAnalysisSession Session,
         ArchitectureTopologyEvaluator.Projection Topology,
-        IReadOnlyDictionary<string, ArchitectureTopologyEvaluator.SubjectClassification> Classes,
+        ArchitectureMetricFactIndex Index,
         string Node,
         bool Outgoing);
 
@@ -136,7 +124,7 @@ internal static class ArchitectureTopologyMetricCalculator
             : (dependency.TargetIdentity, dependency.SourceIdentity, dependency.TargetBinding,
                 dependency.SourceBinding, dependency.TargetAssemblyName);
         if (selectedBinding == ArchitectureTopologyAssemblyEndpointBinding.Ambiguous
-            && CouldBeSelectedNode(context.Topology, selectedAssemblyName, context.Node))
+            && context.Index.CouldSelectAssembly(selectedAssemblyName, context.Node))
         {
             // An ambiguous endpoint cannot enter the exact classification map. If one of its
             // candidates belongs to this node, skipping it would manufacture a trusted zero.
@@ -144,7 +132,7 @@ internal static class ArchitectureTopologyMetricCalculator
             return;
         }
 
-        if (!context.Classes.TryGetValue(selectedIdentity, out ArchitectureTopologyEvaluator.SubjectClassification? selected))
+        if (!context.Index.Classes.TryGetValue(selectedIdentity, out ArchitectureTopologyEvaluator.SubjectClassification? selected))
         {
             return;
         }
@@ -162,7 +150,7 @@ internal static class ArchitectureTopologyMetricCalculator
 
         // An endpoint excluded from the classification projection was not explicitly reviewed
         // out of scope. Treating it as absent would make a partial count appear trustworthy.
-        if (!context.Classes.TryGetValue(otherIdentity, out ArchitectureTopologyEvaluator.SubjectClassification? other))
+        if (!context.Index.Classes.TryGetValue(otherIdentity, out ArchitectureTopologyEvaluator.SubjectClassification? other))
         {
             reasons.Add(ArchitectureApplicabilityReasonCodes.UnmappedSubject);
             return;
@@ -225,15 +213,6 @@ internal static class ArchitectureTopologyMetricCalculator
                 return false;
         }
     }
-
-    private static bool CouldBeSelectedNode(
-        ArchitectureTopologyEvaluator.Projection topology,
-        string? assemblyName,
-        string node) =>
-        !string.IsNullOrEmpty(assemblyName)
-        && topology.Classifications.Any(classification =>
-            string.Equals(classification.Subject.Assembly, assemblyName, StringComparison.Ordinal)
-            && classification.NodeIds.Contains(node, StringComparer.Ordinal));
 
     // Project ownership must be resolved from the discovered artifact that supplied the observed
     // subject. A same-simple-name assembly loaded by the host is not sufficient evidence.
