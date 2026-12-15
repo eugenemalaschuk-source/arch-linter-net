@@ -143,6 +143,19 @@ artifact and disclosure relationship before the origin becomes ready. Do not
 replace that proof with a copied Health file, a green unrelated workflow, or a
 new scan of main.
 
+Before merging, compare the PR head tree with the prospective merge tree
+against the current base branch. For example, after fetching `origin/main`
+and checking out the PR head, run `git merge-tree --write-tree origin/main HEAD`
+and compare its first output line with `git rev-parse HEAD^{tree}`. A conflict
+or a different tree requires updating the PR branch from the current base and
+running the full PR CI again. Recheck immediately before merging, since another
+merge can advance the base while CI is running. Squash merges also require
+this exact tree match.
+
+If publication reports `merged_tree_mismatch`, rerunning the publisher cannot
+repair the mismatch. Use a new reviewed PR from the current base with fresh
+Architecture Coverage evidence, then verify the publisher and the public badge.
+
 Verify the origin's JSON and selected SVG against the accepted projection;
 inspect cached Shields/Camo images separately. Health/Gate remain architecture
 facts, while readiness describes whether the public claim can be verified.
