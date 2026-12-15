@@ -260,6 +260,7 @@ public sealed class LargeSolutionBenchmarkingTests
     }
 
     [Test]
+    [CancelAfter(60_000)]
     public void SelectorAndFindingDimensionsMaterializeAnalyzerWork()
     {
         BenchmarkWorkloadDefinition workload = BenchmarkWorkloadGenerator.Create(
