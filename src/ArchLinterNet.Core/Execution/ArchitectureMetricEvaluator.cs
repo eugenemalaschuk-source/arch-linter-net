@@ -50,6 +50,14 @@ internal static class ArchitectureMetricEvaluator
         ArchitectureTopologyMappingEvidence? topologyEvidence = topologyResult.Records.Count > 0
             ? topologyResult.Records[0].TopologyEvidence
             : null;
+        ArchitectureMetricFactIndex? facts = topology is null ? null : new(topology, selected);
+        Lazy<ArchitectureExternalDependencyMetricCalculator.Prepared?> external = new(() =>
+            topology is null || facts is null ? null : new ArchitectureExternalDependencyMetricCalculator.Prepared(
+                session, topology, session.ExternalDependencyFacts.Facts, session.ExternalDependencyFacts.IncompleteSourceTypes,
+                facts, selected.Where(d => d.Kind == ArchitectureMetricKinds.ExternalDependencyGroupCount)
+                    .Select(d => d.TopologyNode ?? string.Empty).ToHashSet(StringComparer.Ordinal)));
+        Dictionary<(string Kind, string Scope, string? Unit), ArchitectureMetricRawEvidence> rawCache = new();
+        Dictionary<string, string[]> reasonCache = new(StringComparer.Ordinal);
         foreach (ArchitectureMetricDefinition definition in selected)
         {
             ArchitectureApplicabilityProvenance provenance =
@@ -61,7 +69,7 @@ internal static class ArchitectureMetricEvaluator
                     definition.TopologyNode ?? definition.PublicApiSurface ?? string.Empty,
                     provenance,
                     ArchitectureApplicabilityReasonCodes.MissingRequiredInput)
-                : EvaluateDefinition(session, definition, topology, topologyEvidence, provenance);
+                : EvaluateDefinition(session, definition, topology, topologyEvidence, provenance, facts, external, rawCache, reasonCache);
             records.Add(result.Record);
             expected.Add(new ArchitectureApplicabilityExpectedEntry(
                 definition.Id, Family, ArchitectureApplicabilityMembership.Required, provenance));
@@ -153,7 +161,11 @@ internal static class ArchitectureMetricEvaluator
         ArchitectureMetricDefinition definition,
         ArchitectureTopologyEvaluator.Projection? topology,
         ArchitectureTopologyMappingEvidence? topologyEvidence,
-        ArchitectureApplicabilityProvenance provenance)
+        ArchitectureApplicabilityProvenance provenance,
+        ArchitectureMetricFactIndex? facts,
+        Lazy<ArchitectureExternalDependencyMetricCalculator.Prepared?> external,
+        Dictionary<(string Kind, string Scope, string? Unit), ArchitectureMetricRawEvidence> rawCache,
+        Dictionary<string, string[]> reasonCache)
     {
         if (definition.Kind == ArchitectureMetricKinds.PublicContractSurfaceCount)
         {
@@ -172,14 +184,37 @@ internal static class ArchitectureMetricEvaluator
             return EmptyScopeResult(definition, scope, topologyEvidence, topology.Topology.Scope.AllowEmpty, provenance);
         }
 
-        ArchitectureTopologyEvaluator.SubjectClassification[] scoped = topology.Classifications
-            .Where(classification => classification.NodeIds.Contains(scope, StringComparer.Ordinal))
-            .ToArray();
+        ArchitectureTopologyEvaluator.SubjectClassification[] scoped = facts!.ForNode(scope);
         if (scoped.Length == 0)
         {
             return EmptyScopeResult(definition, scope, topologyEvidence, topology.Topology.Scope.AllowEmpty, provenance);
         }
 
+        if (!reasonCache.TryGetValue(scope, out string[]? reasons))
+        {
+            reasons = ScopeReasons(session, topology, topologyEvidence, scope, scoped);
+            reasonCache.Add(scope, reasons);
+        }
+
+        var key = (definition.Kind, scope, definition.Unit);
+        if (!rawCache.TryGetValue(key, out ArchitectureMetricRawEvidence? topologyRaw))
+        {
+            topologyRaw = definition.Kind == ArchitectureMetricKinds.ExternalDependencyGroupCount
+                ? external.Value!.Calculate(scope)
+                : ArchitectureTopologyMetricCalculator.Calculate(session, definition, topology, scope, scoped, facts);
+            rawCache.Add(key, topologyRaw);
+        }
+
+        return Finish(definition, topologyRaw, reasons, provenance);
+    }
+
+    private static string[] ScopeReasons(
+        ArchitectureAnalysisSession session,
+        ArchitectureTopologyEvaluator.Projection topology,
+        ArchitectureTopologyMappingEvidence topologyEvidence,
+        string scope,
+        ArchitectureTopologyEvaluator.SubjectClassification[] scoped)
+    {
         List<string> reasons = new();
         if (scoped.Any(classification => classification.Disposition == ArchitectureTopologyEvaluator.Disposition.Ambiguous))
         {
@@ -206,15 +241,7 @@ internal static class ArchitectureMetricEvaluator
             reasons.Add(ArchitectureApplicabilityReasonCodes.MissingRequiredInput);
         }
 
-        ArchitectureMetricRawEvidence topologyRaw = definition.Kind == ArchitectureMetricKinds.ExternalDependencyGroupCount
-            ? ArchitectureExternalDependencyMetricCalculator.ExternalGroups(
-                session,
-                topology,
-                scope,
-                session.ExternalDependencyFacts.Facts,
-                session.ExternalDependencyFacts.IncompleteSourceTypes)
-            : ArchitectureTopologyMetricCalculator.Calculate(session, definition, topology, scope, scoped);
-        return Finish(definition, topologyRaw, reasons, provenance);
+        return reasons.ToArray();
     }
 
     private static MetricResult Unassessable(
