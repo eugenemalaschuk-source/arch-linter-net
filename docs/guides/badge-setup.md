@@ -152,6 +152,10 @@ running the full PR CI again. Recheck immediately before merging, since another
 merge can advance the base while CI is running. Squash merges also require
 this exact tree match.
 
+A passing PR run against an older base is not current merge evidence. If main
+advances after that run, update the PR branch from the latest base, rerun its
+full CI, and repeat the tree comparison before merging.
+
 If publication reports `merged_tree_mismatch`, rerunning the publisher cannot
 repair the mismatch. Use a new reviewed PR from the current base with fresh
 Architecture Coverage evidence, then verify the publisher and the public badge.
