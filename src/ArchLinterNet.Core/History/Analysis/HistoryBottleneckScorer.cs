@@ -86,10 +86,11 @@ internal sealed class HistoryBottleneckScorer
                 : throw new InvalidOperationException($"Canonical file event references unknown commit '{fileEvent.CommitId}'."))
             .OrderBy(static evidence => evidence, Comparer<CommitEvidence>.Create(CommitEvidence.CompareCanonical))
             .ToList();
-        TaskKey[] taskKeys = fileCommits.SelectMany(static evidence => evidence.TaskKeys).Distinct().Order().ToArray();
+        TaskPairEvidenceBuild taskPairEvidence = BuildTaskPairEvidence(fileCommits);
+        TaskKey[] taskKeys = taskPairEvidence.TaskKeys;
         string[] authors = fileCommits.Select(static evidence => evidence.CanonicalAuthor).Distinct(StringComparer.Ordinal).ToArray();
         Array.Sort(authors, HistoryScalarValueComparer.Compare);
-        List<BottleneckTaskPair> pairs = BuildIndependentPairs(taskKeys, fileCommits);
+        List<BottleneckTaskPair> pairs = taskPairEvidence.Pairs;
         HashSet<TaskKey> independentKeys = [];
         foreach (BottleneckTaskPair pair in pairs)
         {
@@ -114,28 +115,117 @@ internal sealed class HistoryBottleneckScorer
             });
     }
 
-    private static List<BottleneckTaskPair> BuildIndependentPairs(TaskKey[] taskKeys, IReadOnlyList<CommitEvidence> fileCommits)
+    internal static TaskPairEvidenceBuild BuildTaskPairEvidence(
+        IReadOnlyList<CommitEvidence> fileCommits,
+        bool captureWork = false)
     {
+        Dictionary<TaskKey, List<TaskOccurrence>> occurrencesByTaskKey = [];
+        long indexedTaskOccurrences = 0;
+        for (int fileCommitIndex = 0; fileCommitIndex < fileCommits.Count; fileCommitIndex++)
+        {
+            CommitEvidence evidence = fileCommits[fileCommitIndex];
+            foreach (TaskKey key in evidence.TaskKeys)
+            {
+                if (!occurrencesByTaskKey.TryGetValue(key, out List<TaskOccurrence>? occurrences))
+                {
+                    occurrences = [];
+                    occurrencesByTaskKey.Add(key, occurrences);
+                }
+
+                // TaskKeys are normally canonical and distinct, but the prior Contains-based filter
+                // also treated repeats inside one CommitEvidence as one task occurrence.
+                if (occurrences.Count > 0 && occurrences[^1].FileCommitIndex == fileCommitIndex)
+                {
+                    continue;
+                }
+
+                occurrences.Add(new TaskOccurrence(fileCommitIndex, evidence));
+                if (captureWork)
+                {
+                    indexedTaskOccurrences++;
+                }
+            }
+        }
+
+        TaskKey[] taskKeys = occurrencesByTaskKey.Keys.Order().ToArray();
         List<BottleneckTaskPair> pairs = [];
+        long pairOccurrenceEntriesExamined = 0;
+        long exclusiveCommitIdRecords = 0;
+        long provenanceRecords = 0;
         for (int first = 0; first < taskKeys.Length; first++)
         {
             for (int second = first + 1; second < taskKeys.Length; second++)
             {
                 TaskKey firstKey = taskKeys[first];
                 TaskKey secondKey = taskKeys[second];
-                List<CommitEvidence> firstExclusive = fileCommits.Where(commit => Contains(commit, firstKey) && !Contains(commit, secondKey)).ToList();
-                List<CommitEvidence> secondExclusive = fileCommits.Where(commit => Contains(commit, secondKey) && !Contains(commit, firstKey)).ToList();
-                if (firstExclusive.Count != 0 && secondExclusive.Count != 0)
+                IReadOnlyList<TaskOccurrence> firstOccurrences = occurrencesByTaskKey[firstKey];
+                IReadOnlyList<TaskOccurrence> secondOccurrences = occurrencesByTaskKey[secondKey];
+                List<CommitEvidence> firstExclusive = [];
+                List<CommitEvidence> secondExclusive = [];
+                int firstIndex = 0;
+                int secondIndex = 0;
+                while (firstIndex < firstOccurrences.Count && secondIndex < secondOccurrences.Count)
                 {
-                    pairs.Add(CreatePair(firstKey, secondKey, firstExclusive, secondExclusive));
+                    if (captureWork)
+                    {
+                        pairOccurrenceEntriesExamined += 2;
+                    }
+
+                    TaskOccurrence firstOccurrence = firstOccurrences[firstIndex];
+                    TaskOccurrence secondOccurrence = secondOccurrences[secondIndex];
+                    if (firstOccurrence.FileCommitIndex < secondOccurrence.FileCommitIndex)
+                    {
+                        firstExclusive.Add(firstOccurrence.Evidence);
+                        firstIndex++;
+                    }
+                    else if (firstOccurrence.FileCommitIndex > secondOccurrence.FileCommitIndex)
+                    {
+                        secondExclusive.Add(secondOccurrence.Evidence);
+                        secondIndex++;
+                    }
+                    else
+                    {
+                        // The same file-commit occurrence carries both keys and establishes neither
+                        // side's independent evidence for this pair.
+                        firstIndex++;
+                        secondIndex++;
+                    }
+                }
+
+                bool hasFirstExclusive = firstExclusive.Count != 0 || firstIndex < firstOccurrences.Count;
+                bool hasSecondExclusive = secondExclusive.Count != 0 || secondIndex < secondOccurrences.Count;
+                if (hasFirstExclusive && hasSecondExclusive)
+                {
+                    while (firstIndex < firstOccurrences.Count)
+                    {
+                        firstExclusive.Add(firstOccurrences[firstIndex++].Evidence);
+                    }
+
+                    while (secondIndex < secondOccurrences.Count)
+                    {
+                        secondExclusive.Add(secondOccurrences[secondIndex++].Evidence);
+                    }
+
+                    BottleneckTaskPair pair = CreatePair(firstKey, secondKey, firstExclusive, secondExclusive);
+                    pairs.Add(pair);
+                    if (captureWork)
+                    {
+                        exclusiveCommitIdRecords += pair.FirstExclusiveCommitIds.Count + pair.SecondExclusiveCommitIds.Count;
+                        provenanceRecords += pair.FirstProvenance.Count + pair.SecondProvenance.Count;
+                    }
                 }
             }
         }
 
-        return pairs;
+        TaskPairEvidenceWork? work = captureWork
+            ? new TaskPairEvidenceWork(
+                indexedTaskOccurrences,
+                pairOccurrenceEntriesExamined,
+                exclusiveCommitIdRecords,
+                provenanceRecords)
+            : null;
+        return new TaskPairEvidenceBuild(taskKeys, pairs, work);
     }
-
-    private static bool Contains(CommitEvidence evidence, TaskKey key) => evidence.TaskKeys.Contains(key);
 
     private static BottleneckTaskPair CreatePair(
         TaskKey first,
@@ -289,4 +379,17 @@ internal sealed class HistoryBottleneckScorer
     }
 
     private readonly record struct GraphEvidence(int DistinctNeighborDegree, int IncidentCommitDegree, int IncidentTaskDegree);
+
+    private readonly record struct TaskOccurrence(int FileCommitIndex, CommitEvidence Evidence);
+
+    internal sealed record TaskPairEvidenceBuild(
+        TaskKey[] TaskKeys,
+        List<BottleneckTaskPair> Pairs,
+        TaskPairEvidenceWork? Work);
+
+    internal readonly record struct TaskPairEvidenceWork(
+        long IndexedTaskOccurrences,
+        long PairOccurrenceEntriesExamined,
+        long ExclusiveCommitIdRecords,
+        long ProvenanceRecords);
 }
