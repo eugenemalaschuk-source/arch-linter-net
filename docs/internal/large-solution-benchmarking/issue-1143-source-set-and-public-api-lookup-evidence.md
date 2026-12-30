@@ -17,7 +17,7 @@ samples, deterministic counters, runtime details, and canonical SHA-256 values a
 Environment: .NET 10.0.16, Windows 10.0.26300, x64, 16 logical processors. Both captures used the
 same Release command and workload fixture code. The baseline uses product revision
 `6d87b8a4f0e3f0e72b967c7d199f1269b2a36210` with measurement-only counters; the candidate capture
-uses the same base plus the #1143 lookup changes. The counters do not alter the public API or
+uses product revision `e35d6d50b79cc1622ce014c5c455f91608b6887b`. The counters do not alter the public API or
 `analysis-profile/v1`.
 
 ## Decision gate and end-to-end boundary
@@ -26,8 +26,8 @@ The before/after fixtures measure the complete direct source-set resolver and th
 `PublicApiSnapshotDiffer.Diff` operation. The source-set resolver's share of policy loading or full
 analysis, and the diff's share of a consumer CLI run, were not measured. For a relevant full path
 with baseline phase share `p` and local speedup `s`, Amdahl's bound is
-`1 / ((1 - p) + (p / s))`. Since `p` is unknown, the supported full-path ranges are 1× to 2.19× for
-the measured source-set range and 1× to 10.01× for the measured public API range. These are
+`1 / ((1 - p) + (p / s))`. Since `p` is unknown, the supported full-path ranges are 1× to 2.13× for
+the measured source-set range and 1× to 8.49× for the measured public API range. These are
 theoretical upper bounds at `p=1`, not end-to-end results; no whole-analysis or CLI gain is inferred.
 
 The local success gate is identical canonical output in every row, one parse per eligible authored
@@ -44,9 +44,9 @@ heap and process peak memory are not measured, so they are not represented as pa
 
 | Layers | Glob parses before → after | Candidate checks before → after | Explicit membership entries scanned before → after | Layer key arrays before → after | Median resolver time before → after | Allocated bytes before → after | Approx. retained resolver bytes before → after |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 32 | 128 → 4 | 128 → 128 | 228 → 0 | 9 arrays / 288 entries → 1 / 32 | 0.1068 → 0.0929 ms (1.15×) | 63,960 → 39,760 (−37.8%) | 4,048 → 4,760 (+17.6%) |
-| 128 | 512 → 4 | 512 → 512 | 996 → 0 | 9 arrays / 1,152 entries → 1 / 128 | 0.2659 → 0.1626 ms (1.64×) | 255,336 → 156,168 (−38.8%) | 17,848 → 19,648 (+10.1%) |
-| 512 | 2,048 → 4 | 2,048 → 2,048 | 4,068 → 0 | 9 arrays / 4,608 entries → 1 / 512 | 1.0670 → 0.4866 ms (2.19×) | 1,034,808 → 636,192 (−38.5%) | 71,008 → 85,696 (+20.7%) |
+| 32 | 128 → 4 | 128 → 128 | 228 → 0 | 9 arrays / 288 entries → 1 / 32 | 0.1068 → 0.0868 ms (1.23×) | 63,960 → 39,760 (−37.8%) | 4,048 → 4,760 (+17.6%) |
+| 128 | 512 → 4 | 512 → 512 | 996 → 0 | 9 arrays / 1,152 entries → 1 / 128 | 0.2659 → 0.1740 ms (1.53×) | 255,336 → 156,168 (−38.8%) | 17,848 → 19,648 (+10.1%) |
+| 512 | 2,048 → 4 | 2,048 → 2,048 | 4,068 → 0 | 9 arrays / 4,608 entries → 1 / 512 | 1.0670 → 0.5000 ms (2.13×) | 1,034,808 → 636,192 (−38.5%) | 71,008 → 85,696 (+20.7%) |
 
 Glob candidate matching still checks every universe candidate for every authored glob; the change
 removes repeated parsing and repeated explicit-member scans. The resolver now materializes the
@@ -64,15 +64,15 @@ Candidate identity groups indexed are `A`; repeated group scans are zero. Baseli
 
 | Wildcards W | Actual identity groups A | Groups scanned before → after | Median full diff before → after | Allocated bytes before → after | Canonical SHA-256 |
 |---:|---:|---:|---:|---:|---|
-| 32 | 32 | 1,024 → 0 (32 indexed) | 0.1805 → 0.1150 ms (1.57×) | 95,536 → 86,352 (−9.6%) | equal; see raw output |
-| 32 | 128 | 4,096 → 0 (128 indexed) | 0.5160 → 0.2977 ms (1.73×) | 220,360 → 219,288 (−0.5%) | equal; see raw output |
-| 32 | 512 | 16,384 → 0 (512 indexed) | 1.8041 → 1.0092 ms (1.79×) | 737,656 → 774,488 (+5.0%) | equal; see raw output |
-| 128 | 32 | 4,096 → 0 (32 indexed) | 0.4921 → 0.2517 ms (1.96×) | 286,408 → 243,432 (−15.0%) | equal; see raw output |
-| 128 | 128 | 16,384 → 0 (128 indexed) | 1.1211 → 0.3685 ms (3.04×) | 385,200 → 350,336 (−9.1%) | equal; see raw output |
-| 128 | 512 | 65,536 → 0 (512 indexed) | 3.8838 → 1.0051 ms (3.86×) | 904,952 → 907,992 (+0.3%) | equal; see raw output |
-| 512 | 32 | 16,384 → 0 (32 indexed) | 1.7881 → 0.8598 ms (2.08×) | 1,067,896 → 889,752 (−16.7%) | equal; see raw output |
-| 512 | 128 | 65,536 → 0 (128 indexed) | 3.9683 → 1.2978 ms (3.06×) | 1,169,144 → 999,112 (−14.5%) | equal; see raw output |
-| 512 | 512 | 262,144 → 0 (512 indexed) | 14.7611 → 1.4740 ms (10.01×) | 1,581,520 → 1,449,392 (−8.4%) | equal; see raw output |
+| 32 | 32 | 1,024 → 0 (32 indexed) | 0.1805 → 0.1070 ms (1.69×) | 95,536 → 86,352 (−9.6%) | equal; see raw output |
+| 32 | 128 | 4,096 → 0 (128 indexed) | 0.5160 → 0.2915 ms (1.77×) | 220,360 → 219,288 (−0.5%) | equal; see raw output |
+| 32 | 512 | 16,384 → 0 (512 indexed) | 1.8041 → 1.0531 ms (1.71×) | 737,656 → 774,488 (+5.0%) | equal; see raw output |
+| 128 | 32 | 4,096 → 0 (32 indexed) | 0.4921 → 0.2555 ms (1.93×) | 286,408 → 243,432 (−15.0%) | equal; see raw output |
+| 128 | 128 | 16,384 → 0 (128 indexed) | 1.1211 → 0.3680 ms (3.05×) | 385,200 → 350,336 (−9.1%) | equal; see raw output |
+| 128 | 512 | 65,536 → 0 (512 indexed) | 3.8838 → 1.3640 ms (2.85×) | 904,952 → 907,992 (+0.3%) | equal; see raw output |
+| 512 | 32 | 16,384 → 0 (32 indexed) | 1.7881 → 1.2992 ms (1.38×) | 1,067,896 → 889,752 (−16.7%) | equal; see raw output |
+| 512 | 128 | 65,536 → 0 (128 indexed) | 3.9683 → 1.3545 ms (2.93×) | 1,169,144 → 999,112 (−14.5%) | equal; see raw output |
+| 512 | 512 | 262,144 → 0 (512 indexed) | 14.7611 → 1.7382 ms (8.49×) | 1,581,520 → 1,449,392 (−8.4%) | equal; see raw output |
 
 Temporary per-call peak retained memory for the public API lookup was not measured; allocation is
 reported directly. Twelve canonical hashes across the source-set and public API matrices match
