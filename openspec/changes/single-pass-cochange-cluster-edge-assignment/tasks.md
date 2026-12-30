@@ -2,8 +2,8 @@
 
 ## 1. Establish the baseline
 
-- [ ] 1.1 Extend the existing benchmark observer and History capture path to count cluster edge visits and time cluster construction, then verify the baseline counts against the #502/#1123 disconnected and dense workload shapes.
-- [ ] 1.2 Capture and retain `before.json` for the six catalog workload sizes, including exact revision/input identity, canonical cluster hashes, phase share, elapsed time, allocations, and retained managed-heap deltas.
+- [x] 1.1 Extend the existing benchmark observer and History capture path to count cluster edge visits and time cluster construction, then verify the baseline counts against the #502/#1123 disconnected and dense workload shapes.
+- [x] 1.2 Capture and retain `before.json` for the six catalog workload sizes, including exact revision/input identity, canonical cluster hashes, phase share, elapsed time, allocations, and retained managed-heap deltas.
 
 ## 2. Assign edges once
 

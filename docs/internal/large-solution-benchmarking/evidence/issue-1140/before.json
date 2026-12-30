@@ -1,0 +1,372 @@
+{
+  "schemaVersion": "issue-1140-cochange-cluster-edge-assignment-evidence/v1",
+  "captureStage": "before",
+  "capturedAtUtc": "2026-12-30T14:36:51.1916718+00:00",
+  "sourceRevision": "44eeb366b2944c57e541fcdbb70e83c1518bd48b",
+  "trackedCheckoutDirty": false,
+  "builderSourceSha256": "f0e3f89b5ed1e01f914f2724708048f2a869c6f1b78a1b211eb1493928f80445",
+  "runtime": ".NET 10.0.16",
+  "os": "Microsoft Windows 10.0.26300",
+  "architecture": "X64",
+  "processorCount": 16,
+  "serverGc": false,
+  "measurementBoundary": "CoChangeGraphBuilder.Build over prebuilt canonical logical files and commit evidence; cluster timer covers threshold filtering, cohort component discovery, edge assignment, and canonical cluster sorting.",
+  "preImplementationEffectContract": {
+    "currentWork": "For a disconnected cohort with E independent edges and K=E components, the existing per-component edge filter examines E*K edges. A dense cohort has one component and examines E edges.",
+    "targetWork": "Build component membership once, then examine each threshold-qualified edge once for component assignment, plus existing canonical sorting.",
+    "expectedLocalEffect": "The 5,000-edge disconnected catalog shape drops component-assignment edge visits from 25,000,000 to 5,000. Dense shapes remain E visits; required sorting remains.",
+    "successCriterion": "Every disconnected workload records E visits after the change and every canonical cluster SHA-256 matches its before capture. The 5,000-edge disconnected median cluster-build time is at least 2x lower, while dense and small unobserved build medians show no repeatable slowdown above 10% and no retained-heap increase above 25%.",
+    "killCriterion": "Reject on any canonical cluster hash mismatch, disconnected work above E visits after the change, less than 2x lower median cluster time at E=5,000, or repeatable dense/small unobserved build slowdown above 10% or retained-heap growth above 25%.",
+    "memoryBoundary": "Per-thread allocated bytes and approximate retained managed-heap delta are measured; process peak working set is not measured."
+  },
+  "workloads": [
+    {
+      "workloadId": "synthetic-history-cochange-dense-large",
+      "family": "co_change_dense_component",
+      "catalogInputSha256": "8e4db78cde251e5499a42f75f3fce5d8746c886fb14e8c01a35b538a71341532",
+      "catalogExpectedShapeSha256": "5c3a0916c9bdfb7127962fa8518f3c3c194c62ad731dcc498e7e2c8670416bf7",
+      "dimensions": {
+        "component_count": 1,
+        "edge_count": 19900,
+        "vertex_count": 200
+      },
+      "canonicalClusterSha256": "3af878048d4256d321c16fe0915aced6d657e1400652865e928df9eeaef913ad",
+      "edgeCount": 19900,
+      "componentCount": 1,
+      "clusterEdgeVisitCount": 19900,
+      "medianUnobservedGraphBuildMilliseconds": 445.1092,
+      "medianObservedGraphBuildMilliseconds": 368.5774,
+      "medianClusterBuildMilliseconds": 78.3037,
+      "targetPhaseShareOfGraphBuild": 0.2124484572304216156497929607,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 1.269758162727108932018298592,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 507.2267,
+          "unobservedAllocatedBytes": 48970096,
+          "unobservedRetainedManagedHeapDeltaBytes": 5687704,
+          "observedBuildMilliseconds": 418.262,
+          "clusterBuildMilliseconds": 78.3037,
+          "coChangeClusterEdgeVisits": 19900,
+          "observedAllocatedBytes": 48937496,
+          "observedRetainedManagedHeapDeltaBytes": 5791680,
+          "benchmarkObserverOverheadMilliseconds": -88.9647,
+          "canonicalClusterSha256": "3af878048d4256d321c16fe0915aced6d657e1400652865e928df9eeaef913ad"
+        },
+        {
+          "unobservedBuildMilliseconds": 445.1092,
+          "unobservedAllocatedBytes": 48970096,
+          "unobservedRetainedManagedHeapDeltaBytes": 5688368,
+          "observedBuildMilliseconds": 317.4074,
+          "clusterBuildMilliseconds": 83.6687,
+          "coChangeClusterEdgeVisits": 19900,
+          "observedAllocatedBytes": 48937472,
+          "observedRetainedManagedHeapDeltaBytes": 5791656,
+          "benchmarkObserverOverheadMilliseconds": -127.7018,
+          "canonicalClusterSha256": "3af878048d4256d321c16fe0915aced6d657e1400652865e928df9eeaef913ad"
+        },
+        {
+          "unobservedBuildMilliseconds": 414.9407,
+          "unobservedAllocatedBytes": 48970096,
+          "unobservedRetainedManagedHeapDeltaBytes": 5688368,
+          "observedBuildMilliseconds": 368.5774,
+          "clusterBuildMilliseconds": 75.6202,
+          "coChangeClusterEdgeVisits": 19900,
+          "observedAllocatedBytes": 48937472,
+          "observedRetainedManagedHeapDeltaBytes": 5791656,
+          "benchmarkObserverOverheadMilliseconds": -46.3633,
+          "canonicalClusterSha256": "3af878048d4256d321c16fe0915aced6d657e1400652865e928df9eeaef913ad"
+        }
+      ]
+    },
+    {
+      "workloadId": "synthetic-history-cochange-dense-medium",
+      "family": "co_change_dense_component",
+      "catalogInputSha256": "0b7eefe40494d3304a0f5c6bed2c3d3f434685701212137418fc3ce9e0982258",
+      "catalogExpectedShapeSha256": "9fb2009b8def61ddc571dd38ccf3ccdbf65587ad52e51b00464782fd39ad801c",
+      "dimensions": {
+        "component_count": 1,
+        "edge_count": 4950,
+        "vertex_count": 100
+      },
+      "canonicalClusterSha256": "d993d1aa2431ebd0f3527b77693a4d734c3d31f043aad6b86264dc6c36dbed4a",
+      "edgeCount": 4950,
+      "componentCount": 1,
+      "clusterEdgeVisitCount": 4950,
+      "medianUnobservedGraphBuildMilliseconds": 74.3046,
+      "medianObservedGraphBuildMilliseconds": 77.7959,
+      "medianClusterBuildMilliseconds": 24.8575,
+      "targetPhaseShareOfGraphBuild": 0.3195219799501001980824182251,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 1.4695551811161652033306635636,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 63.3509,
+          "unobservedAllocatedBytes": 11087632,
+          "unobservedRetainedManagedHeapDeltaBytes": 1419312,
+          "observedBuildMilliseconds": 83.1492,
+          "clusterBuildMilliseconds": 24.8575,
+          "coChangeClusterEdgeVisits": 4950,
+          "observedAllocatedBytes": 11080344,
+          "observedRetainedManagedHeapDeltaBytes": 1445592,
+          "benchmarkObserverOverheadMilliseconds": 19.7983,
+          "canonicalClusterSha256": "d993d1aa2431ebd0f3527b77693a4d734c3d31f043aad6b86264dc6c36dbed4a"
+        },
+        {
+          "unobservedBuildMilliseconds": 74.3046,
+          "unobservedAllocatedBytes": 11087632,
+          "unobservedRetainedManagedHeapDeltaBytes": 1419312,
+          "observedBuildMilliseconds": 70.0658,
+          "clusterBuildMilliseconds": 15.7884,
+          "coChangeClusterEdgeVisits": 4950,
+          "observedAllocatedBytes": 11080344,
+          "observedRetainedManagedHeapDeltaBytes": 1445592,
+          "benchmarkObserverOverheadMilliseconds": -4.2388,
+          "canonicalClusterSha256": "d993d1aa2431ebd0f3527b77693a4d734c3d31f043aad6b86264dc6c36dbed4a"
+        },
+        {
+          "unobservedBuildMilliseconds": 85.3787,
+          "unobservedAllocatedBytes": 11087632,
+          "unobservedRetainedManagedHeapDeltaBytes": 1419312,
+          "observedBuildMilliseconds": 77.7959,
+          "clusterBuildMilliseconds": 27.7754,
+          "coChangeClusterEdgeVisits": 4950,
+          "observedAllocatedBytes": 11080344,
+          "observedRetainedManagedHeapDeltaBytes": 1445592,
+          "benchmarkObserverOverheadMilliseconds": -7.5828,
+          "canonicalClusterSha256": "d993d1aa2431ebd0f3527b77693a4d734c3d31f043aad6b86264dc6c36dbed4a"
+        }
+      ]
+    },
+    {
+      "workloadId": "synthetic-history-cochange-dense-small",
+      "family": "co_change_dense_component",
+      "catalogInputSha256": "337aa0281519a5e91eb91426410edcc9ffd19e0abafdf20ad94d4a87a544c2af",
+      "catalogExpectedShapeSha256": "725100e7debec95b3b79353f5e6ccd66a83b9bfc301a4fdbbaca16c467ae6ca5",
+      "dimensions": {
+        "component_count": 1,
+        "edge_count": 990,
+        "vertex_count": 45
+      },
+      "canonicalClusterSha256": "44837a66e737459c874210f8359e43a741f172908bbccb9053074f4e353d5ac6",
+      "edgeCount": 990,
+      "componentCount": 1,
+      "clusterEdgeVisitCount": 990,
+      "medianUnobservedGraphBuildMilliseconds": 8.6571,
+      "medianObservedGraphBuildMilliseconds": 9.2383,
+      "medianClusterBuildMilliseconds": 2.5374,
+      "targetPhaseShareOfGraphBuild": 0.2746609224640897134754229674,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 1.3786655523884851288632870211,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 8.6571,
+          "unobservedAllocatedBytes": 1997864,
+          "unobservedRetainedManagedHeapDeltaBytes": 286496,
+          "observedBuildMilliseconds": 8.5351,
+          "clusterBuildMilliseconds": 2.004,
+          "coChangeClusterEdgeVisits": 990,
+          "observedAllocatedBytes": 1986696,
+          "observedRetainedManagedHeapDeltaBytes": 287112,
+          "benchmarkObserverOverheadMilliseconds": -0.1220,
+          "canonicalClusterSha256": "44837a66e737459c874210f8359e43a741f172908bbccb9053074f4e353d5ac6"
+        },
+        {
+          "unobservedBuildMilliseconds": 7.6943,
+          "unobservedAllocatedBytes": 1997864,
+          "unobservedRetainedManagedHeapDeltaBytes": 286496,
+          "observedBuildMilliseconds": 9.2383,
+          "clusterBuildMilliseconds": 2.5374,
+          "coChangeClusterEdgeVisits": 990,
+          "observedAllocatedBytes": 1986696,
+          "observedRetainedManagedHeapDeltaBytes": 287112,
+          "benchmarkObserverOverheadMilliseconds": 1.5440,
+          "canonicalClusterSha256": "44837a66e737459c874210f8359e43a741f172908bbccb9053074f4e353d5ac6"
+        },
+        {
+          "unobservedBuildMilliseconds": 12.8046,
+          "unobservedAllocatedBytes": 1997864,
+          "unobservedRetainedManagedHeapDeltaBytes": 286496,
+          "observedBuildMilliseconds": 11.3704,
+          "clusterBuildMilliseconds": 3.695,
+          "coChangeClusterEdgeVisits": 990,
+          "observedAllocatedBytes": 1986696,
+          "observedRetainedManagedHeapDeltaBytes": 287112,
+          "benchmarkObserverOverheadMilliseconds": -1.4342,
+          "canonicalClusterSha256": "44837a66e737459c874210f8359e43a741f172908bbccb9053074f4e353d5ac6"
+        }
+      ]
+    },
+    {
+      "workloadId": "synthetic-history-cochange-disconnected-large",
+      "family": "co_change_disconnected_components",
+      "catalogInputSha256": "f6c6748e4be16f008bde9952c51d77418186a0623153de3511ec2fc7b6a47fb4",
+      "catalogExpectedShapeSha256": "47af4a6dc91224bc4422050c6b42d84267a5fa043f17186928e3014a5c83fef1",
+      "dimensions": {
+        "component_count": 5000,
+        "edge_count": 5000,
+        "vertex_count": 10000
+      },
+      "canonicalClusterSha256": "0ceca1f2d719ac053b0a2645ad8e1bc2d8701c5beb48c72409246c567e3d42c9",
+      "edgeCount": 5000,
+      "componentCount": 5000,
+      "clusterEdgeVisitCount": 25000000,
+      "medianUnobservedGraphBuildMilliseconds": 639.145,
+      "medianObservedGraphBuildMilliseconds": 673.0999,
+      "medianClusterBuildMilliseconds": 600.1644,
+      "targetPhaseShareOfGraphBuild": 0.8916423847336777200531451572,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 9.228700701304577332026242364,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 669.5933,
+          "unobservedAllocatedBytes": 29386680,
+          "unobservedRetainedManagedHeapDeltaBytes": 3077720,
+          "observedBuildMilliseconds": 694.8703,
+          "clusterBuildMilliseconds": 634.9515,
+          "coChangeClusterEdgeVisits": 25000000,
+          "observedAllocatedBytes": 28307024,
+          "observedRetainedManagedHeapDeltaBytes": 3198064,
+          "benchmarkObserverOverheadMilliseconds": 25.2770,
+          "canonicalClusterSha256": "0ceca1f2d719ac053b0a2645ad8e1bc2d8701c5beb48c72409246c567e3d42c9"
+        },
+        {
+          "unobservedBuildMilliseconds": 639.145,
+          "unobservedAllocatedBytes": 29386680,
+          "unobservedRetainedManagedHeapDeltaBytes": 3077720,
+          "observedBuildMilliseconds": 656.2059,
+          "clusterBuildMilliseconds": 600.1644,
+          "coChangeClusterEdgeVisits": 25000000,
+          "observedAllocatedBytes": 28307024,
+          "observedRetainedManagedHeapDeltaBytes": 3198064,
+          "benchmarkObserverOverheadMilliseconds": 17.0609,
+          "canonicalClusterSha256": "0ceca1f2d719ac053b0a2645ad8e1bc2d8701c5beb48c72409246c567e3d42c9"
+        },
+        {
+          "unobservedBuildMilliseconds": 607.1487,
+          "unobservedAllocatedBytes": 29386680,
+          "unobservedRetainedManagedHeapDeltaBytes": 3077720,
+          "observedBuildMilliseconds": 673.0999,
+          "clusterBuildMilliseconds": 585.2699,
+          "coChangeClusterEdgeVisits": 25000000,
+          "observedAllocatedBytes": 28307024,
+          "observedRetainedManagedHeapDeltaBytes": 3197976,
+          "benchmarkObserverOverheadMilliseconds": 65.9512,
+          "canonicalClusterSha256": "0ceca1f2d719ac053b0a2645ad8e1bc2d8701c5beb48c72409246c567e3d42c9"
+        }
+      ]
+    },
+    {
+      "workloadId": "synthetic-history-cochange-disconnected-medium",
+      "family": "co_change_disconnected_components",
+      "catalogInputSha256": "84930b8cdc1c2bb48d00e1057fcd50e178eab9db2419466f0856c7c70de5dc7f",
+      "catalogExpectedShapeSha256": "4a1ebeeed7de7cf18596e7c286ea31c5561a54c6e678be64cd2425412cf43aba",
+      "dimensions": {
+        "component_count": 1000,
+        "edge_count": 1000,
+        "vertex_count": 2000
+      },
+      "canonicalClusterSha256": "32ff84a4d5de6d4fb812295353766140e9e2966b6c980e2de8b0542f5293cc6c",
+      "edgeCount": 1000,
+      "componentCount": 1000,
+      "clusterEdgeVisitCount": 1000000,
+      "medianUnobservedGraphBuildMilliseconds": 30.5822,
+      "medianObservedGraphBuildMilliseconds": 29.6388,
+      "medianClusterBuildMilliseconds": 21.4945,
+      "targetPhaseShareOfGraphBuild": 0.7252149209819560845918188321,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 3.6392077894969487862676964261,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 27.5071,
+          "unobservedAllocatedBytes": 5354928,
+          "unobservedRetainedManagedHeapDeltaBytes": 601688,
+          "observedBuildMilliseconds": 33.4723,
+          "clusterBuildMilliseconds": 25.6369,
+          "coChangeClusterEdgeVisits": 1000000,
+          "observedAllocatedBytes": 5139272,
+          "observedRetainedManagedHeapDeltaBytes": 626032,
+          "benchmarkObserverOverheadMilliseconds": 5.9652,
+          "canonicalClusterSha256": "32ff84a4d5de6d4fb812295353766140e9e2966b6c980e2de8b0542f5293cc6c"
+        },
+        {
+          "unobservedBuildMilliseconds": 34.2683,
+          "unobservedAllocatedBytes": 5354928,
+          "unobservedRetainedManagedHeapDeltaBytes": 601688,
+          "observedBuildMilliseconds": 28.6057,
+          "clusterBuildMilliseconds": 21.145,
+          "coChangeClusterEdgeVisits": 1000000,
+          "observedAllocatedBytes": 5139272,
+          "observedRetainedManagedHeapDeltaBytes": 626032,
+          "benchmarkObserverOverheadMilliseconds": -5.6626,
+          "canonicalClusterSha256": "32ff84a4d5de6d4fb812295353766140e9e2966b6c980e2de8b0542f5293cc6c"
+        },
+        {
+          "unobservedBuildMilliseconds": 30.5822,
+          "unobservedAllocatedBytes": 5354928,
+          "unobservedRetainedManagedHeapDeltaBytes": 601688,
+          "observedBuildMilliseconds": 29.6388,
+          "clusterBuildMilliseconds": 21.4945,
+          "coChangeClusterEdgeVisits": 1000000,
+          "observedAllocatedBytes": 5139272,
+          "observedRetainedManagedHeapDeltaBytes": 626032,
+          "benchmarkObserverOverheadMilliseconds": -0.9434,
+          "canonicalClusterSha256": "32ff84a4d5de6d4fb812295353766140e9e2966b6c980e2de8b0542f5293cc6c"
+        }
+      ]
+    },
+    {
+      "workloadId": "synthetic-history-cochange-disconnected-small",
+      "family": "co_change_disconnected_components",
+      "catalogInputSha256": "0536af3e8d595c2612cd0925d8e17ca02a4a8d2b772a1d24a1ffd9df5c995986",
+      "catalogExpectedShapeSha256": "16f97534ab15922d8d7ee4c4636f9ed94e5824e12aa4b4c45f51b4271a01e499",
+      "dimensions": {
+        "component_count": 100,
+        "edge_count": 100,
+        "vertex_count": 200
+      },
+      "canonicalClusterSha256": "275db48f9de335b1f4a8f301bef530b300e465af1c3b0a6c142aa9c5b813fa41",
+      "edgeCount": 100,
+      "componentCount": 100,
+      "clusterEdgeVisitCount": 10000,
+      "medianUnobservedGraphBuildMilliseconds": 1.3669,
+      "medianObservedGraphBuildMilliseconds": 1.7328,
+      "medianClusterBuildMilliseconds": 0.8537,
+      "targetPhaseShareOfGraphBuild": 0.4926708217913204062788550323,
+      "maximumGraphBuildSpeedupIfClusterPhaseWereZero": 1.9711068137868274371516323512,
+      "samples": [
+        {
+          "unobservedBuildMilliseconds": 1.3669,
+          "unobservedAllocatedBytes": 486832,
+          "unobservedRetainedManagedHeapDeltaBytes": 61528,
+          "observedBuildMilliseconds": 1.7755,
+          "clusterBuildMilliseconds": 0.8828,
+          "coChangeClusterEdgeVisits": 10000,
+          "observedAllocatedBytes": 465576,
+          "observedRetainedManagedHeapDeltaBytes": 64224,
+          "benchmarkObserverOverheadMilliseconds": 0.4086,
+          "canonicalClusterSha256": "275db48f9de335b1f4a8f301bef530b300e465af1c3b0a6c142aa9c5b813fa41"
+        },
+        {
+          "unobservedBuildMilliseconds": 1.9089,
+          "unobservedAllocatedBytes": 486832,
+          "unobservedRetainedManagedHeapDeltaBytes": 61528,
+          "observedBuildMilliseconds": 1.7328,
+          "clusterBuildMilliseconds": 0.8537,
+          "coChangeClusterEdgeVisits": 10000,
+          "observedAllocatedBytes": 465496,
+          "observedRetainedManagedHeapDeltaBytes": 64224,
+          "benchmarkObserverOverheadMilliseconds": -0.1761,
+          "canonicalClusterSha256": "275db48f9de335b1f4a8f301bef530b300e465af1c3b0a6c142aa9c5b813fa41"
+        },
+        {
+          "unobservedBuildMilliseconds": 1.048,
+          "unobservedAllocatedBytes": 486752,
+          "unobservedRetainedManagedHeapDeltaBytes": 61528,
+          "observedBuildMilliseconds": 1.6873,
+          "clusterBuildMilliseconds": 0.8166,
+          "coChangeClusterEdgeVisits": 10000,
+          "observedAllocatedBytes": 465496,
+          "observedRetainedManagedHeapDeltaBytes": 64224,
+          "benchmarkObserverOverheadMilliseconds": 0.6393,
+          "canonicalClusterSha256": "275db48f9de335b1f4a8f301bef530b300e465af1c3b0a6c142aa9c5b813fa41"
+        }
+      ]
+    }
+  ]
+}
