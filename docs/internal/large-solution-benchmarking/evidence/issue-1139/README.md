@@ -4,7 +4,7 @@ Lifecycle role: post-v0.10.0 performance stabilization. This artifact extends th
 
 ## Baseline and reproducer
 
-The before run uses production revision `92a58f187b47728a0a370658ccd64e59c30973f0` (`origin/main`) and the unmodified `HistoryBottleneckScorer`. The two additional benchmark harness sources are compatible with that revision. They rehydrate the existing #1123 `task_commit_occurrences_sparse` and `task_commit_occurrences_overlapping` catalog rows into one `src/shared.cs` scored-file candidate and measure Core-ingestion phase share over a temporary Git history.
+The before run uses production revision `92a58f187b47728a0a370658ccd64e59c30973f0` (`origin/main`) and the unmodified `HistoryBottleneckScorer`. The two additional benchmark harness sources are compatible with that revision. They rehydrate the existing #1123 `task_commit_occurrences_sparse` and `task_commit_occurrences_overlapping` catalog rows into one `src/shared.cs` scored-file candidate and measure Core-ingestion phase share over a temporary Git history. `before.json` records that its revision came from an environment override and that the baseline worktree was dirty because the benchmark harness files were copied there.
 
 Named dimensions are `C` file-commit occurrences, `T` distinct task keys, `U` distinct TaskKey/file-commit postings, `P=T(T-1)/2` candidate pairs, `I` emitted exclusive commit IDs, and `R` emitted provenance records. `pair-evidence bytes` is a deterministic compact projection that includes every pair, exclusive commit ID, provenance record, exact interval/gap, temporal value, and final score; it is an output-size indicator, not the complete History CLI report size.
 
@@ -15,6 +15,8 @@ baseline full-history commit entries = 2 * C * P
 candidate posting entries            = sum over keys k of frequency(k) * (T - 1)
 sparse single-task case              = U + T * (T - 1) posting/index work, plus I and R output materialization
 ```
+
+`BaselineFullHistoryCommitEntriesPerRun` and `IndexedPairListEntriesByPostingLengthModel` in the JSON are analytical counts. The candidate capture also records `PairOccurrenceEntriesExamined`, `IndexedTaskOccurrences`, `ExclusiveCommitIdRecords`, and `ProvenanceRecords` from a separate focused run of the production builder with work counters enabled. The deterministic counter tests assert the sparse exact count and the upper bound for every catalog shape. Those counters run outside the scorer timing samples.
 
 For `T=C=1000`, that is 999,000,000 baseline file-commit entries versus 1,000 indexed postings and 999,000 pair-list entries, plus the required output of 999,000 IDs and 999,000 provenance records. Dense overlap has no output-independent linear bound.
 
@@ -44,9 +46,9 @@ All three scorer samples per workload have the same canonical pair-evidence dige
 
 ## Candidate comparison
 
-The after run uses the same harness, catalog rows, derived single-file mapping, sample count, environment, scorer timer, output projection, and canonical digest check. The scorer source SHA-256 is `146daf48818516d9b7d4198df98262f942d402bb464e7f1a3aa84188a50ba409`; both raw files record their respective scorer source hashes.
+The after run uses the same harness, catalog rows, derived single-file mapping, sample count, environment, scorer timer, output projection, and canonical digest check. The harness records the resolved source revision, whether it came from an environment override, and whether the checkout was dirty before writing the output JSON. For the candidate capture, use the candidate `HEAD` with no revision override and a clean checkout; the output file becomes modified as the test writes it. Both raw files record their respective scorer source hashes.
 
-| Workload | Baseline full scans | Candidate pair entries examined | Scorer median, before → after | Local speedup | Allocated bytes, before → after | Retained heap delta, before → after | Evidence bytes |
+| Workload | Baseline full-scan model | Measured candidate pair-entry visits | Scorer median, before → after | Local speedup | Allocated bytes, before → after | Retained heap delta, before → after | Evidence bytes |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | sparse small | 990,000 | 9,900 | 12.76 → 9.30 ms | 1.37× | 11,342,520 → 9,931,632 | 2,272,760 → 2,277,848 | 3,590,619 |
 | sparse medium | 124,750,000 | 249,500 | 884.82 → 255.53 ms | 3.46× | 283,731,296 → 247,876,808 | 56,923,104 → 56,932,104 | 91,430,819 |
@@ -55,7 +57,7 @@ The after run uses the same harness, catalog rows, derived single-file mapping, 
 | overlap medium | 6,225,000 | 125,964 | 138.94 → 68.88 ms | 2.02× | 88,404,944 → 78,982,352 | 17,015,568 → 17,018,400 | 34,404,570 |
 | overlap large | 49,900,000 | 501,964 | 878.76 → 341.12 ms | 2.58× | 355,836,424 → 317,993,184 | 68,576,528 → 68,556,416 | 139,266,190 |
 
-Pair-entry counts come from the production builder's focused work counters. The counter records occurrence operands read while comparing the two sorted posting lists. Exclusive tails are accounted through materialized ID and provenance counts. In the sparse matrix it exactly matches `T(T-1)`; the overlap matrix remains within `2*(T-1)*U` and retains its actual emitted output counts.
+The measured candidate pair-entry counts in this table match `PairOccurrenceEntriesExamined` in `after.json`. The production counter records occurrence operands read while comparing the two sorted posting lists. Exclusive tails are accounted through the separately recorded materialized ID and provenance counts. In the sparse matrix it exactly matches `T(T-1)`; the overlap matrix remains within `2*(T-1)*U` and retains its actual emitted output counts. The baseline column is the legacy full-scan model, not an instrumented baseline run.
 
 The measured large sparse shape clears the pre-implementation 2× success gate at 6.62×. All six canonical pair-evidence SHA-256 values match byte-for-byte, and all overlap shapes also improved. Allocations fell by 10.6–12.7%; approximate retained-heap deltas stayed within measurement noise. Pair evidence remains output-heavy: the 1000-key case emits 999,000 exclusive IDs and 999,000 provenance records, with a 366,608,068-byte compact evidence projection. That output cost explains why the scorer still takes 0.92 seconds after removing the full-history scans.
 
@@ -89,3 +91,15 @@ dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "Ful
 ```
 
 The explicit test writes raw samples to `docs/internal/large-solution-benchmarking/evidence/issue-1139/before.json` or `after.json` according to `ARCH_LINTERNET_BOTTLENECK_CAPTURE_STAGE`.
+
+To reproduce the candidate samples from a clean checkout of the candidate revision, use the same explicit capture test and clear the baseline revision override:
+
+```powershell
+$env:ARCH_LINTERNET_BOTTLENECK_CAPTURE_STAGE = 'after'
+Remove-Item Env:ARCH_LINTERNET_BENCHMARK_REVISION -ErrorAction SilentlyContinue
+git status --short --untracked-files=all
+git rev-parse HEAD
+dotnet test tests/ArchLinterNet.Core.Tests --no-restore -c Release --filter "FullyQualifiedName~HistoryBottleneckScorerBenchmarkHarness.CaptureScorerEvidence" --logger "console;verbosity=normal" -- NUnit.ExplicitTests=All
+```
+
+The status command should be empty before the capture starts. The evidence records `sourceRevisionWasOverridden: false` and `checkoutWasDirty: false` before writing `after.json`.

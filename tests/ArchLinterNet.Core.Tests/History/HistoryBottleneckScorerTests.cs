@@ -10,7 +10,6 @@ using ArchLinterNet.Core.History.Git;
 using ArchLinterNet.Core.History.Reporting;
 using ArchLinterNet.Core.History.Tasks;
 using ArchLinterNet.Core.Resolution;
-using ArchLinterNet.Core.Tests.Benchmarking;
 using NUnit.Framework;
 
 namespace ArchLinterNet.Core.Tests.History;
@@ -377,15 +376,17 @@ public sealed class HistoryBottleneckScorerTests
     }
 
     private static string DescribeFinding(HistoryBottleneckFinding finding)
-        => $"{finding.CanonicalPath}:{finding.Components.Degree:F9}:{finding.Components.Centrality:F9}:{finding.Score:F9}";
+    {
+        return $"{finding.CanonicalPath}:{finding.Components.Degree:F9}:{finding.Components.Centrality:F9}:{finding.Score:F9}";
+    }
 
     private static IEnumerable<string> LegacyPairSnapshots(
-        IReadOnlyList<TaskKey> taskKeys,
+        TaskKey[] taskKeys,
         IReadOnlyList<CommitEvidence> fileCommits)
     {
-        for (int first = 0; first < taskKeys.Count; first++)
+        for (int first = 0; first < taskKeys.Length; first++)
         {
-            for (int second = first + 1; second < taskKeys.Count; second++)
+            for (int second = first + 1; second < taskKeys.Length; second++)
             {
                 TaskKey firstKey = taskKeys[first];
                 TaskKey secondKey = taskKeys[second];
@@ -432,7 +433,8 @@ public sealed class HistoryBottleneckScorerTests
     }
 
     private static string DescribePair(BottleneckTaskPair pair)
-        => string.Join("|", pair.First, pair.Second,
+    {
+        return string.Join("|", pair.First, pair.Second,
             string.Join(",", pair.FirstExclusiveCommitIds),
             string.Join(",", pair.SecondExclusiveCommitIds),
             string.Join(";", pair.FirstProvenance.Select(record => DescribeProvenance(record.CommitId, record.Match))),
@@ -444,9 +446,12 @@ public sealed class HistoryBottleneckScorerTests
             pair.GapSeconds,
             pair.DaysBetween,
             pair.TemporalProximity.ToString("F9", System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     private static string DescribeProvenance(string commitId, TaskKeyMatch match)
-        => $"{commitId}:{match.ExtractorId}:{match.Key}:{match.SpanStart}:{match.SpanEnd}:{match.MatchedText}";
+    {
+        return $"{commitId}:{match.ExtractorId}:{match.Key}:{match.SpanStart}:{match.SpanEnd}:{match.MatchedText}";
+    }
 
     private static int CompareIntervals((BigInteger Start, BigInteger End) left, (BigInteger Start, BigInteger End) right)
     {
@@ -456,11 +461,11 @@ public sealed class HistoryBottleneckScorerTests
 
     private static decimal QuantizedRatio(BigInteger value, BigInteger maximum)
     {
-        const decimal scale = 1_000_000_000m;
-        BigInteger quotient = BigInteger.DivRem(value * 1_000_000_000, maximum, out BigInteger remainder);
+        const decimal Scale = 1_000_000_000m;
+        var quotient = BigInteger.DivRem(value * 1_000_000_000, maximum, out BigInteger remainder);
         int comparison = (remainder * 2).CompareTo(maximum);
         if (comparison > 0 || (comparison == 0 && !quotient.IsEven))
             quotient++;
-        return (decimal)quotient / scale;
+        return (decimal)quotient / Scale;
     }
 }

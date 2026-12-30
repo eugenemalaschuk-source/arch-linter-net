@@ -74,8 +74,12 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
                 input.Family == "task_commit_occurrences_sparse" && input.Dimensions["task_count"] == 1000),
             SampleCount);
 
-        string sourceRevision = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION")
-            ?? ReadSourceRevision(repositoryRoot);
+        string? revisionOverride = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION");
+        bool sourceRevisionWasOverridden = !string.IsNullOrWhiteSpace(revisionOverride);
+        string sourceRevision = sourceRevisionWasOverridden
+            ? revisionOverride!.Trim()
+            : ReadSourceRevision(repositoryRoot);
+        bool checkoutWasDirty = IsCheckoutDirty(repositoryRoot);
         string scorerSourceSha256 = ReadScorerSourceSha256(repositoryRoot);
         var evidence = new
         {
@@ -83,6 +87,8 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
             captureStage = stage,
             capturedAtUtc = DateTimeOffset.UtcNow,
             sourceRevision,
+            sourceRevisionWasOverridden,
+            checkoutWasDirty,
             scorerSourceSha256,
             runtime = RuntimeInformation.FrameworkDescription,
             os = RuntimeInformation.OSDescription,
@@ -106,7 +112,14 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
                 targetScorerShareOfCoreIngestion = phaseEvidence.TargetScorerShareOfCoreIngestion,
                 maximumCoreIngestionSpeedupIfScorerTimeWereZero = phaseEvidence.MaximumCoreIngestionSpeedupIfScorerTimeWereZero,
                 cliStartupAndReportSerialization = "not measured; the Core ingestion bound is an upper bound for complete CLI speedup because process startup and report publication add time outside this measured boundary.",
-                samples = phaseEvidence.Samples
+                samples = phaseEvidence.Samples.Select(static sample => new
+                {
+                    sample.FullIngestionMilliseconds,
+                    sample.ScoringPhaseMilliseconds,
+                    sample.TargetScorerMilliseconds,
+                    sample.IndependentTaskPairCount,
+                    sample.CanonicalEvidenceSha256
+                }).ToArray()
             },
             preImplementationEffectContract = new
             {
@@ -120,7 +133,7 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
                 status = "not_measured",
                 reason = "The harness records approximate retained managed-heap delta, not process peak working set."
             },
-            workloads
+            workloads = workloads.Select(SerializeWorkloadEvidence).ToArray()
         };
 
         string evidenceDirectory = Path.Combine(
@@ -178,6 +191,7 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
         int candidatePairCount = checked(fixture.TaskKeys.Count * (fixture.TaskKeys.Count - 1) / 2);
         long baselineFullHistoryEntries = checked(2L * fixture.File.Events.Count * candidatePairCount);
         long indexedPairListEntries = checked((long)(fixture.TaskKeys.Count - 1) * fixture.TaskKeyCommitOccurrences);
+        HistoryBottleneckScorer.TaskPairEvidenceWork pairWork = CapturePairWork(fixture);
         return new WorkloadEvidence(
             input.WorkloadId,
             input.Family,
@@ -190,14 +204,37 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
             candidatePairCount,
             baselineFullHistoryEntries,
             indexedPairListEntries,
+            pairWork.IndexedTaskOccurrences,
+            pairWork.PairOccurrenceEntriesExamined,
+            pairWork.ExclusiveCommitIdRecords,
+            pairWork.ProvenanceRecords,
             canonicalIdentity,
             samples);
     }
 
+    private static HistoryBottleneckScorer.TaskPairEvidenceWork CapturePairWork(ScorerFixture fixture)
+    {
+        HistoryBottleneckScorer.TaskPairEvidenceBuild result =
+            HistoryBottleneckScorer.BuildTaskPairEvidence(fixture.Commits, captureWork: true);
+        HistoryBottleneckScorer.TaskPairEvidenceWork work = result.Work
+            ?? throw new InvalidOperationException("The focused pair-work capture did not return counters.");
+        int expectedPairCount = Score(fixture).GetFindings().Single().RawEvidence.IndependentTaskPairs.Count;
+        Assert.That(result.TaskKeys, Is.EqualTo(fixture.TaskKeys));
+        Assert.That(result.Pairs, Has.Count.EqualTo(expectedPairCount));
+        Assert.That(work.IndexedTaskOccurrences, Is.EqualTo(fixture.TaskKeyCommitOccurrences));
+        Assert.That(work.ExclusiveCommitIdRecords, Is.EqualTo(result.Pairs.Sum(static pair =>
+            pair.FirstExclusiveCommitIds.Count + pair.SecondExclusiveCommitIds.Count)));
+        Assert.That(work.ProvenanceRecords, Is.EqualTo(result.Pairs.Sum(static pair =>
+            pair.FirstProvenance.Count + pair.SecondProvenance.Count)));
+        return work;
+    }
+
     internal static IEnumerable<BenchmarkHistoryWorkloadInput> ReadTaskOccurrenceWorkloads(string repositoryRoot)
-        => BenchmarkHistoryInputFactory.ReadCatalog(repositoryRoot)
+    {
+        return BenchmarkHistoryInputFactory.ReadCatalog(repositoryRoot)
             .Where(static input => input.OwnerIssue == "#1139")
             .OrderBy(static input => input.WorkloadId, StringComparer.Ordinal);
+    }
 
     internal static ScorerFixture CreateFixture(BenchmarkHistoryWorkloadInput input)
     {
@@ -216,7 +253,7 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
             List<TaskKeyMatch> matches = [];
             foreach (BenchmarkHistoryInputRecord row in taskRowsByCommit[commitIndex].OrderBy(static record => record.Second))
             {
-                int taskOrdinal = row.Second ?? throw new InvalidOperationException("Task occurrence omitted its task ordinal.");
+                var taskOrdinal = row.Second ?? throw new InvalidOperationException("Task occurrence omitted its task ordinal.");
                 string matchedText = row.Value?.Split('|', 2)[0]
                     ?? throw new InvalidOperationException("Task occurrence omitted its source message.");
                 if (message.Length > 0)
@@ -231,9 +268,9 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
 
             TaskKey[] taskKeys = matches.Select(static match => match.Key).Distinct().Order().ToArray();
             taskKeyCommitOccurrences += taskKeys.Length;
-            string id = CommitId(commitIndex + 1);
+            var id = CommitId(commitIndex + 1);
             byte[] header = Encoding.UTF8.GetBytes($"Benchmark <benchmark@example.invalid> {commitIndex} +0000");
-            GitIdentityHeader identity = GitIdentityHeader.Parse("committer", header, id);
+            var identity = GitIdentityHeader.Parse("committer", header, id);
             var commit = new GitCommit(ParseId(id), default, [], identity, identity, [], Encoding.UTF8.GetBytes(message.ToString()));
             commits.Add(new CommitEvidence(commit, "benchmark@example.invalid", matches, taskKeys));
         }
@@ -259,10 +296,14 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
     }
 
     private static HistoryBottleneckAnalysis Score(ScorerFixture fixture)
-        => HistoryBottleneckScorer.Score(fixture.Commits, fixture.Graph, fixture.Configuration);
+    {
+        return HistoryBottleneckScorer.Score(fixture.Commits, fixture.Graph, fixture.Configuration);
+    }
 
     internal static string EvidenceIdentity(HistoryBottleneckAnalysis analysis)
-        => Convert.ToHexString(SHA256.HashData(SerializeEvidence(analysis))).ToLowerInvariant();
+    {
+        return Convert.ToHexString(SHA256.HashData(SerializeEvidence(analysis))).ToLowerInvariant();
+    }
 
     private static byte[] SerializeEvidence(HistoryBottleneckAnalysis analysis)
     {
@@ -307,7 +348,8 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
     }
 
     private static object[] SerializeProvenance(IReadOnlyList<BottleneckTaskProvenance> provenance)
-        => provenance.Select(static record => (object)new
+    {
+        return provenance.Select(static record => (object)new
         {
             record.CommitId,
             record.Match.ExtractorId,
@@ -316,6 +358,41 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
             record.Match.SpanEnd,
             record.Match.MatchedText
         }).ToArray();
+    }
+
+    private static object SerializeWorkloadEvidence(WorkloadEvidence workload)
+    {
+        return new
+        {
+            workload.WorkloadId,
+            workload.Family,
+            workload.CatalogInputSha256,
+            workload.Dimensions,
+            workload.ScoredShape,
+            workload.FileCommitCount,
+            workload.TaskKeyCount,
+            workload.TaskKeyCommitOccurrenceCount,
+            workload.CandidateTaskPairCount,
+            workload.BaselineFullHistoryCommitEntriesPerRun,
+            workload.IndexedPairListEntriesByPostingLengthModel,
+            workload.IndexedTaskOccurrences,
+            workload.PairOccurrenceEntriesExamined,
+            workload.ExclusiveCommitIdRecords,
+            workload.ProvenanceRecords,
+            workload.CanonicalEvidenceSha256,
+            Samples = workload.Samples.Select(static sample => new
+            {
+                sample.ScorerMilliseconds,
+                sample.AllocatedBytes,
+                sample.ApproximateLiveHeapDeltaBytes,
+                sample.IndependentTaskPairCount,
+                sample.ExclusiveCommitIdCount,
+                sample.ProvenanceRecordCount,
+                sample.PairEvidenceProjectionBytes,
+                sample.PairEvidenceProjectionSha256
+            }).ToArray()
+        };
+    }
 
     private static string CommitId(int sequence)
     {
@@ -346,6 +423,23 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
         if (process.ExitCode != 0)
             throw new InvalidOperationException(error);
         return revision;
+    }
+
+    private static bool IsCheckoutDirty(string repositoryRoot)
+    {
+        using Process process = Process.Start(new ProcessStartInfo("git", "status --porcelain --untracked-files=all")
+        {
+            WorkingDirectory = repositoryRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        }) ?? throw new InvalidOperationException("Failed to start git to read the checkout state.");
+        string status = process.StandardOutput.ReadToEnd();
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException(error);
+        return !string.IsNullOrWhiteSpace(status);
     }
 
     private static string ReadScorerSourceSha256(string repositoryRoot)
@@ -399,6 +493,10 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
         int CandidateTaskPairCount,
         long BaselineFullHistoryCommitEntriesPerRun,
         long IndexedPairListEntriesByPostingLengthModel,
+        long IndexedTaskOccurrences,
+        long PairOccurrenceEntriesExamined,
+        long ExclusiveCommitIdRecords,
+        long ProvenanceRecords,
         string CanonicalEvidenceSha256,
         IReadOnlyList<ScorerSample> Samples);
 

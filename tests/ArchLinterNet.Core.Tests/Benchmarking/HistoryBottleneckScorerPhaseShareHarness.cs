@@ -14,59 +14,38 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
 {
     public static TaskPipelinePhaseEvidence Capture(BenchmarkHistoryWorkloadInput input, int sampleCount)
     {
-        int commitCount = input.Dimensions["commit_count"];
-        using GitTestRepository repository = GitTestRepository.Create();
+        var commitCount = input.Dimensions["commit_count"];
+        using var repository = GitTestRepository.Create();
         ImportTaskHistory(repository, input);
 
         var request = new HistoryIngestionRequest(
             repository.Path,
             repository.Git("rev-list", "--max-parents=0", "HEAD").Trim(),
             repository.Head());
-        HistoryIngestionOutcome warmup = HistoryIngestionService.Default.Ingest(request);
-        Assert.That(warmup.Succeeded, Is.True,
-            $"The full ingestion phase-share warmup failed: {warmup.Diagnostic?.Message}");
-        HistoryIngestionResult warmupResult = warmup.Result!;
-        Assert.That(warmupResult.LogicalFiles, Has.Count.EqualTo(1));
-        Assert.That(warmupResult.LogicalFiles[0].Events, Has.Count.EqualTo(commitCount));
-        Assert.That(warmupResult.BottleneckAnalysis.GetFindings().Single().RawEvidence.IndependentTaskPairs,
-            Has.Count.EqualTo((long)input.Dimensions["task_count"] * (input.Dimensions["task_count"] - 1) / 2));
-        warmupResult = null!;
-        warmup = null!;
+        VerifyWarmup(request, input, commitCount);
 
         List<TaskPipelinePhaseSample> samples = new(sampleCount);
         for (int sampleOrdinal = 0; sampleOrdinal < sampleCount; sampleOrdinal++)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-            HistoryIngestionTiming timing = new();
-            long start = Stopwatch.GetTimestamp();
-            HistoryIngestionOutcome outcome = HistoryIngestionService.Default.Ingest(request, timing);
-            decimal fullIngestionMilliseconds = (decimal)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            Assert.That(outcome.Succeeded, Is.True,
-                $"The full ingestion phase-share sample failed: {outcome.Diagnostic?.Message}");
-            HistoryIngestionResult result = outcome.Result!;
-            decimal scoringPhaseMilliseconds = ReadPhaseMilliseconds(timing, "scoring");
-            IReadOnlyList<CommitEvidence> commits = result.Commits;
-            CoChangeGraph graph = result.CoChangeGraph;
-            HistoryAnalysisConfiguration configuration = result.Configuration;
-            string ingestedIdentity = HistoryBottleneckScorerBenchmarkHarness.EvidenceIdentity(result.BottleneckAnalysis);
-            int expectedPairCount = result.BottleneckAnalysis.GetFindings().Single()
-                .RawEvidence.IndependentTaskPairs.Count;
-            result = null!;
-            outcome = null!;
+            IngestedHistorySnapshot ingestion = CaptureIngestedHistory(request, input.WorkloadId);
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
 
-            start = Stopwatch.GetTimestamp();
-            HistoryBottleneckAnalysis directAnalysis = HistoryBottleneckScorer.Score(commits, graph, configuration);
+            long start = Stopwatch.GetTimestamp();
+            HistoryBottleneckAnalysis directAnalysis = HistoryBottleneckScorer.Score(
+                ingestion.Commits,
+                ingestion.Graph,
+                ingestion.Configuration);
             decimal targetScorerMilliseconds = (decimal)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             string directIdentity = HistoryBottleneckScorerBenchmarkHarness.EvidenceIdentity(directAnalysis);
-            Assert.That(directIdentity, Is.EqualTo(ingestedIdentity), input.WorkloadId);
+            Assert.That(directIdentity, Is.EqualTo(ingestion.CanonicalEvidenceSha256), input.WorkloadId);
             int pairCount = directAnalysis.GetFindings().Single().RawEvidence.IndependentTaskPairs.Count;
-            Assert.That(pairCount, Is.EqualTo(expectedPairCount));
+            Assert.That(pairCount, Is.EqualTo(ingestion.PairCount));
             GC.KeepAlive(directAnalysis);
 
             samples.Add(new TaskPipelinePhaseSample(
-                fullIngestionMilliseconds,
-                scoringPhaseMilliseconds,
+                ingestion.FullIngestionMilliseconds,
+                ingestion.ScoringPhaseMilliseconds,
                 targetScorerMilliseconds,
                 pairCount,
                 directIdentity));
@@ -81,8 +60,8 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
         decimal? scorerShareOfCoreIngestion = medianTargetScorer < medianFullIngestion
             ? medianTargetScorer / medianFullIngestion
             : null;
-        decimal? maximumCoreIngestionSpeedup = scorerShareOfCoreIngestion is decimal share
-            ? 1m / (1m - share)
+        decimal? maximumCoreIngestionSpeedup = scorerShareOfCoreIngestion is not null
+            ? 1m / (1m - scorerShareOfCoreIngestion.Value)
             : null;
         TestContext.Out.WriteLine(
             $"task_occurrence_phase_share workload={input.WorkloadId}; " +
@@ -107,6 +86,39 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
             samples);
     }
 
+    private static void VerifyWarmup(HistoryIngestionRequest request, BenchmarkHistoryWorkloadInput input, int commitCount)
+    {
+        HistoryIngestionOutcome outcome = HistoryIngestionService.Default.Ingest(request);
+        Assert.That(outcome.Succeeded, Is.True,
+            $"The full ingestion phase-share warmup failed: {outcome.Diagnostic?.Message}");
+        HistoryIngestionResult result = outcome.Result!;
+        Assert.That(result.LogicalFiles, Has.Count.EqualTo(1));
+        Assert.That(result.LogicalFiles[0].Events, Has.Count.EqualTo(commitCount));
+        Assert.That(result.BottleneckAnalysis.GetFindings().Single().RawEvidence.IndependentTaskPairs,
+            Has.Count.EqualTo((long)input.Dimensions["task_count"] * (input.Dimensions["task_count"] - 1) / 2));
+    }
+
+    private static IngestedHistorySnapshot CaptureIngestedHistory(HistoryIngestionRequest request, string workloadId)
+    {
+        HistoryIngestionTiming timing = new();
+        long start = Stopwatch.GetTimestamp();
+        HistoryIngestionOutcome outcome = HistoryIngestionService.Default.Ingest(request, timing);
+        decimal fullIngestionMilliseconds = (decimal)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        Assert.That(outcome.Succeeded, Is.True,
+            $"The full ingestion phase-share sample failed: {outcome.Diagnostic?.Message}");
+        HistoryIngestionResult result = outcome.Result!;
+        int pairCount = result.BottleneckAnalysis.GetFindings().Single().RawEvidence.IndependentTaskPairs.Count;
+        Assert.That(pairCount, Is.GreaterThan(0), workloadId);
+        return new IngestedHistorySnapshot(
+            fullIngestionMilliseconds,
+            ReadPhaseMilliseconds(timing, "scoring"),
+            result.Commits,
+            result.CoChangeGraph,
+            result.Configuration,
+            HistoryBottleneckScorerBenchmarkHarness.EvidenceIdentity(result.BottleneckAnalysis),
+            pairCount);
+    }
+
     private static decimal ReadPhaseMilliseconds(HistoryIngestionTiming timing, string phaseName)
     {
         string phase = timing.Format()
@@ -123,8 +135,8 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
 
     private static void ImportTaskHistory(GitTestRepository repository, BenchmarkHistoryWorkloadInput input)
     {
-        int commitCount = input.Dimensions["commit_count"];
-        Dictionary<int, int[]> taskOrdinalsByCommit = input.Records
+        var commitCount = input.Dimensions["commit_count"];
+        var taskOrdinalsByCommit = input.Records
             .Where(static record => record.Kind == "task_commit_occurrence")
             .GroupBy(static record => record.First)
             .ToDictionary(
@@ -187,6 +199,15 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
             throw new InvalidOperationException($"git fast-import failed: {errorTask.Result}{outputTask.Result}");
     }
 }
+
+internal sealed record IngestedHistorySnapshot(
+    decimal FullIngestionMilliseconds,
+    decimal ScoringPhaseMilliseconds,
+    IReadOnlyList<CommitEvidence> Commits,
+    CoChangeGraph Graph,
+    HistoryAnalysisConfiguration Configuration,
+    string CanonicalEvidenceSha256,
+    int PairCount);
 
 internal sealed record TaskPipelinePhaseSample(
     decimal FullIngestionMilliseconds,

@@ -3,6 +3,8 @@
   "captureStage": "before",
   "capturedAtUtc": "2026-12-29T23:26:29.5931203+00:00",
   "sourceRevision": "92a58f187b47728a0a370658ccd64e59c30973f0",
+  "sourceRevisionWasOverridden": true,
+  "checkoutWasDirty": true,
   "scorerSourceSha256": "471777999c60ce85bae83239af9eb753e8c52acb4f35936cb61ddd4d6e7786e6",
   "runtime": ".NET 10.0.16",
   "os": "Microsoft Windows 10.0.26300",
