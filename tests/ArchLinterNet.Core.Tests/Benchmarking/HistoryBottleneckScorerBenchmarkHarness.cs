@@ -8,7 +8,6 @@ using System.Text;
 using System.Text.Json;
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.History.Analysis;
-using ArchLinterNet.Core.History.Configuration;
 using ArchLinterNet.Core.History.Evidence;
 using ArchLinterNet.Core.History.Git;
 using ArchLinterNet.Core.History.Tasks;
@@ -253,7 +252,7 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
             List<TaskKeyMatch> matches = [];
             foreach (BenchmarkHistoryInputRecord row in taskRowsByCommit[commitIndex].OrderBy(static record => record.Second))
             {
-                var taskOrdinal = row.Second ?? throw new InvalidOperationException("Task occurrence omitted its task ordinal.");
+                int taskOrdinal = row.Second ?? throw new InvalidOperationException("Task occurrence omitted its task ordinal.");
                 string matchedText = row.Value?.Split('|', 2)[0]
                     ?? throw new InvalidOperationException("Task occurrence omitted its source message.");
                 if (message.Length > 0)
@@ -268,7 +267,7 @@ public sealed class HistoryBottleneckScorerBenchmarkHarness
 
             TaskKey[] taskKeys = matches.Select(static match => match.Key).Distinct().Order().ToArray();
             taskKeyCommitOccurrences += taskKeys.Length;
-            var id = CommitId(commitIndex + 1);
+            string id = CommitId(commitIndex + 1);
             byte[] header = Encoding.UTF8.GetBytes($"Benchmark <benchmark@example.invalid> {commitIndex} +0000");
             var identity = GitIdentityHeader.Parse("committer", header, id);
             var commit = new GitCommit(ParseId(id), default, [], identity, identity, [], Encoding.UTF8.GetBytes(message.ToString()));

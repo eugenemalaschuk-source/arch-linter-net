@@ -14,7 +14,7 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
 {
     public static TaskPipelinePhaseEvidence Capture(BenchmarkHistoryWorkloadInput input, int sampleCount)
     {
-        var commitCount = input.Dimensions["commit_count"];
+        int commitCount = input.Dimensions["commit_count"];
         using var repository = GitTestRepository.Create();
         ImportTaskHistory(repository, input);
 
@@ -60,9 +60,7 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
         decimal? scorerShareOfCoreIngestion = medianTargetScorer < medianFullIngestion
             ? medianTargetScorer / medianFullIngestion
             : null;
-        decimal? maximumCoreIngestionSpeedup = scorerShareOfCoreIngestion is not null
-            ? 1m / (1m - scorerShareOfCoreIngestion.Value)
-            : null;
+        decimal? maximumCoreIngestionSpeedup = 1m / (1m - scorerShareOfCoreIngestion);
         TestContext.Out.WriteLine(
             $"task_occurrence_phase_share workload={input.WorkloadId}; " +
             $"full_ingestion_median_ms={medianFullIngestion:F3}; scoring_phase_median_ms={medianScoringPhase:F3}; " +
@@ -135,7 +133,7 @@ internal static class HistoryBottleneckScorerPhaseShareHarness
 
     private static void ImportTaskHistory(GitTestRepository repository, BenchmarkHistoryWorkloadInput input)
     {
-        var commitCount = input.Dimensions["commit_count"];
+        int commitCount = input.Dimensions["commit_count"];
         var taskOrdinalsByCommit = input.Records
             .Where(static record => record.Kind == "task_commit_occurrence")
             .GroupBy(static record => record.First)
