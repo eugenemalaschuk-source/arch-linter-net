@@ -182,17 +182,15 @@ internal sealed class HistoryBottleneckScorer
     }
 
     private static PairEvidenceBuildResult BuildPairs(
-        IReadOnlyList<TaskKey> taskKeys,
+        TaskKey[] taskKeys,
         IReadOnlyDictionary<TaskKey, List<TaskOccurrence>> occurrencesByTaskKey,
         bool captureWork)
     {
         List<BottleneckTaskPair> pairs = [];
-        long pairOccurrenceEntriesExamined = 0;
-        long exclusiveCommitIdRecords = 0;
-        long provenanceRecords = 0;
-        for (int first = 0; first < taskKeys.Count; first++)
+        PairEvidenceWorkAccumulator work = default;
+        for (int first = 0; first < taskKeys.Length; first++)
         {
-            for (int second = first + 1; second < taskKeys.Count; second++)
+            for (int second = first + 1; second < taskKeys.Length; second++)
             {
                 TaskKey firstKey = taskKeys[first];
                 TaskKey secondKey = taskKeys[second];
@@ -202,9 +200,7 @@ internal sealed class HistoryBottleneckScorer
                     occurrencesByTaskKey[firstKey],
                     occurrencesByTaskKey[secondKey],
                     captureWork,
-                    ref pairOccurrenceEntriesExamined,
-                    ref exclusiveCommitIdRecords,
-                    ref provenanceRecords);
+                    ref work);
                 if (pair is not null)
                 {
                     pairs.Add(pair);
@@ -214,9 +210,9 @@ internal sealed class HistoryBottleneckScorer
 
         return new PairEvidenceBuildResult(
             pairs,
-            pairOccurrenceEntriesExamined,
-            exclusiveCommitIdRecords,
-            provenanceRecords);
+            work.PairOccurrenceEntriesExamined,
+            work.ExclusiveCommitIdRecords,
+            work.ProvenanceRecords);
     }
 
     private static BottleneckTaskPair? BuildIndependentPair(
@@ -225,15 +221,13 @@ internal sealed class HistoryBottleneckScorer
         IReadOnlyList<TaskOccurrence> firstOccurrences,
         IReadOnlyList<TaskOccurrence> secondOccurrences,
         bool captureWork,
-        ref long pairOccurrenceEntriesExamined,
-        ref long exclusiveCommitIdRecords,
-        ref long provenanceRecords)
+        ref PairEvidenceWorkAccumulator work)
     {
         PairExclusiveOccurrences exclusive = CollectExclusiveOccurrences(
             firstOccurrences,
             secondOccurrences,
             captureWork,
-            ref pairOccurrenceEntriesExamined);
+            ref work);
         if (!exclusive.HasBothSides)
         {
             return null;
@@ -244,8 +238,8 @@ internal sealed class HistoryBottleneckScorer
         BottleneckTaskPair pair = CreatePair(firstKey, secondKey, exclusive.First, exclusive.Second);
         if (captureWork)
         {
-            exclusiveCommitIdRecords += pair.FirstExclusiveCommitIds.Count + pair.SecondExclusiveCommitIds.Count;
-            provenanceRecords += pair.FirstProvenance.Count + pair.SecondProvenance.Count;
+            work.ExclusiveCommitIdRecords += pair.FirstExclusiveCommitIds.Count + pair.SecondExclusiveCommitIds.Count;
+            work.ProvenanceRecords += pair.FirstProvenance.Count + pair.SecondProvenance.Count;
         }
 
         return pair;
@@ -255,7 +249,7 @@ internal sealed class HistoryBottleneckScorer
         IReadOnlyList<TaskOccurrence> firstOccurrences,
         IReadOnlyList<TaskOccurrence> secondOccurrences,
         bool captureWork,
-        ref long pairOccurrenceEntriesExamined)
+        ref PairEvidenceWorkAccumulator work)
     {
         List<CommitEvidence> firstExclusive = [];
         List<CommitEvidence> secondExclusive = [];
@@ -265,7 +259,7 @@ internal sealed class HistoryBottleneckScorer
         {
             if (captureWork)
             {
-                pairOccurrenceEntriesExamined += 2;
+                work.PairOccurrenceEntriesExamined += 2;
             }
 
             TaskOccurrence firstOccurrence = firstOccurrences[firstIndex];
@@ -464,6 +458,15 @@ internal sealed class HistoryBottleneckScorer
         long PairOccurrenceEntriesExamined,
         long ExclusiveCommitIdRecords,
         long ProvenanceRecords);
+
+    private struct PairEvidenceWorkAccumulator
+    {
+        public long PairOccurrenceEntriesExamined { get; set; }
+
+        public long ExclusiveCommitIdRecords { get; set; }
+
+        public long ProvenanceRecords { get; set; }
+    }
 
     private readonly record struct PairExclusiveOccurrences(
         List<CommitEvidence> First,
