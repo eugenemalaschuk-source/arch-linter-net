@@ -4,7 +4,7 @@ Lifecycle role: post-v0.10.0 performance stabilization. This artifact extends th
 
 ## Baseline and reproducer
 
-The before run uses production revision `92a58f187b47728a0a370658ccd64e59c30973f0` (`origin/main`) and the unmodified `HistoryBottleneckScorer`. The two additional benchmark harness sources are compatible with that revision. They rehydrate the existing #1123 `task_commit_occurrences_sparse` and `task_commit_occurrences_overlapping` catalog rows into one `src/shared.cs` scored-file candidate and measure Core-ingestion phase share over a temporary Git history. `before.json` records that its revision came from an environment override and that the baseline worktree was dirty because the benchmark harness files were copied there.
+The before run uses production revision `92a58f187b47728a0a370658ccd64e59c30973f0` (`origin/main`) and the unmodified `HistoryBottleneckScorer`. Its benchmark harness sources are pinned to PR commit `3bacad79c203941fdbc21652c85692a6f304d48c`, which is compatible with that baseline scorer and predates candidate-only work-counter capture. They rehydrate the existing #1123 `task_commit_occurrences_sparse` and `task_commit_occurrences_overlapping` catalog rows into one `src/shared.cs` scored-file candidate and measure Core-ingestion phase share over a temporary Git history. `before.json` records that its revision came from an environment override and that the baseline worktree was dirty because the benchmark harness files were copied there.
 
 Named dimensions are `C` file-commit occurrences, `T` distinct task keys, `U` distinct TaskKey/file-commit postings, `P=T(T-1)/2` candidate pairs, `I` emitted exclusive commit IDs, and `R` emitted provenance records. `pair-evidence bytes` is a deterministic compact projection that includes every pair, exclusive commit ID, provenance record, exact interval/gap, temporal value, and final score; it is an output-size indicator, not the complete History CLI report size.
 
@@ -81,8 +81,8 @@ To reproduce the before samples, add a detached worktree at the baseline revisio
 ```powershell
 $baseline = 'C:/temp/arch-linter-issue-1139-before'
 git worktree add --detach $baseline 92a58f187b47728a0a370658ccd64e59c30973f0
-Copy-Item tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerBenchmarkHarness.cs "$baseline/tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerBenchmarkHarness.cs"
-Copy-Item tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerPhaseShareHarness.cs "$baseline/tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerPhaseShareHarness.cs"
+git show '3bacad79c203941fdbc21652c85692a6f304d48c:tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerBenchmarkHarness.cs' | Set-Content -LiteralPath "$baseline/tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerBenchmarkHarness.cs" -Encoding utf8
+git show '3bacad79c203941fdbc21652c85692a6f304d48c:tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerPhaseShareHarness.cs' | Set-Content -LiteralPath "$baseline/tests/ArchLinterNet.Core.Tests/Benchmarking/HistoryBottleneckScorerPhaseShareHarness.cs" -Encoding utf8
 Set-Location $baseline
 make restore
 $env:ARCH_LINTERNET_BOTTLENECK_CAPTURE_STAGE = 'before'
