@@ -649,7 +649,7 @@ internal static class ArchitectureSourceSetExpander
                 }
                 else
                 {
-                    NamespaceGlobPattern pattern = NamespaceGlobPattern.Parse(glob);
+                    var pattern = NamespaceGlobPattern.Parse(glob);
                     if (_work is not null)
                     {
                         _work.NamespaceGlobParses++;
@@ -749,13 +749,15 @@ internal static class ArchitectureSourceSetExpander
                 : _projectUniverse ?? _document.Analysis.Projects;
         }
 
-        private HashSet<string> UniverseMembership(ArchitectureSourceSetKind kind, IReadOnlyList<string> universe) =>
-            kind switch
+        private HashSet<string> UniverseMembership(ArchitectureSourceSetKind kind, IReadOnlyList<string> universe)
+        {
+            return kind switch
             {
                 ArchitectureSourceSetKind.Assembly => _assemblyUniverseMembership ??= CreateUniverseMembership(universe),
                 ArchitectureSourceSetKind.Layer => _layerUniverseMembership ??= CreateUniverseMembership(universe),
                 _ => _projectUniverseMembership ??= CreateUniverseMembership(universe)
             };
+        }
 
         private HashSet<string> CreateUniverseMembership(IReadOnlyList<string> universe)
         {

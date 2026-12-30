@@ -81,6 +81,33 @@ assemblies with ordinal-first binding, source selection, and delta output cardin
 
 ## Reproduction
 
+The before revision does not contain the capture harness or work counters. The retained
+[`before-measurement.patch`](evidence/issue-1143/before-measurement.patch) adds only those
+measurement hooks and the explicit capture test; its resolver and diff algorithms remain the
+pre-optimization implementations. The patch keeps the resolver alive until after the forced-GC
+retained-heap read.
+
+Apply the patch in a detached worktree and run the baseline capture:
+
+```powershell
+$base = '6d87b8a4f0e3f0e72b967c7d199f1269b2a36210'
+$baseline = Join-Path $env:TEMP 'archlinternet-issue1143-before'
+$patchPath = (Resolve-Path 'docs/internal/large-solution-benchmarking/evidence/issue-1143/before-measurement.patch').Path
+git worktree add --detach $baseline $base
+git -C $baseline apply --check $patchPath
+git -C $baseline apply $patchPath
+Push-Location $baseline
+dotnet restore tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj --nologo
+$env:ARCH_LINTERNET_BENCHMARK_REVISION = "$base+measurement-harness-before-optimization"
+dotnet test tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj -c Release --no-restore `
+  --filter "FullyQualifiedName~SourceSetAndPublicApiLookupEvidenceTests.CaptureLookupEvidence" `
+  --logger "console;verbosity=detailed" -- NUnit.ExplicitTests=true
+Pop-Location
+```
+
+For the candidate, set `ARCH_LINTERNET_BENCHMARK_REVISION` to its source commit and run the same
+explicit test from the candidate worktree.
+
 ```powershell
 $env:ARCH_LINTERNET_BENCHMARK_REVISION = '<source-revision-label>'
 dotnet test tests/ArchLinterNet.Core.Tests/ArchLinterNet.Core.Tests.csproj -c Release --no-restore `

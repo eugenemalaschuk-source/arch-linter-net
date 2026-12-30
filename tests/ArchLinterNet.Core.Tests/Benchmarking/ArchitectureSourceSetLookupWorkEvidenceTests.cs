@@ -64,12 +64,14 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         };
         ArchitectureSourceSetLookupWork work = new();
 
+        ArchitectureSourceSetExpander.SourceSetResolver? resolver = null;
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-            new ArchitectureSourceSetExpander.SourceSetResolver(document, work: work))!;
+            resolver = new ArchitectureSourceSetExpander.SourceSetResolver(document, work: work))!;
 
         Assert.Multiple(() =>
         {
             Assert.That(exception.Message, Does.Contain("'layers' is empty"));
+            Assert.That(resolver, Is.Null);
             Assert.That(work.NamespaceGlobParses, Is.Zero);
             Assert.That(work.NamespaceGlobCandidateChecks, Is.Zero);
         });
@@ -84,18 +86,20 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         }
 
         string[] universe = layers.Keys.ToArray();
-        return new ArchitectureContractDocument
+        ArchitectureSourceSet sourceSet = new();
+        sourceSet.Kind = ArchitectureSourceSetKind.Layer;
+        sourceSet.Members = universe[^ExplicitMemberCount..].ToList();
+        sourceSet.Globs = _globs.ToList();
+
+        ArchitectureContractDocument document = new()
         {
-            Layers = layers,
-            SourceSets = new Dictionary<string, ArchitectureSourceSet>(StringComparer.Ordinal)
-            {
-                ["layers"] = new()
-                {
-                    Kind = ArchitectureSourceSetKind.Layer,
-                    Members = universe[^ExplicitMemberCount..].ToList(),
-                    Globs = _globs.ToList(),
-                },
-            },
+            Layers = layers
         };
+        document.SourceSets = new Dictionary<string, ArchitectureSourceSet>(StringComparer.Ordinal)
+        {
+            ["layers"] = sourceSet
+        };
+
+        return document;
     }
 }

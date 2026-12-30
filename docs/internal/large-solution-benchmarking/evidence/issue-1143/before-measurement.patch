@@ -1,0 +1,540 @@
+diff --git a/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetExpander.cs b/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetExpander.cs
+index 1c0e0874..e37eab7b 100644
+--- a/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetExpander.cs
++++ b/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetExpander.cs
+@@ -452,16 +452,21 @@ internal static class ArchitectureSourceSetExpander
+     {
+         private readonly ArchitectureContractDocument _document;
+         private readonly IReadOnlyList<string>? _projectUniverse;
++        private readonly ArchitectureSourceSetLookupWork? _work;
+         private readonly Dictionary<string, ArchitectureSourceSetResolution> _resolutions =
+             new(StringComparer.Ordinal);
+         private readonly Dictionary<(string Set, string Source), string> _selectors = new();
+         private readonly Dictionary<(string Set, string Source), ArchitecturePolicySourceLocation?> _itemLocations = new();
+         private readonly List<ArchitectureSourceSetResolution> _ordered = new();
+ 
+-        public SourceSetResolver(ArchitectureContractDocument document, IReadOnlyList<string>? projectUniverse = null)
++        public SourceSetResolver(
++            ArchitectureContractDocument document,
++            IReadOnlyList<string>? projectUniverse = null,
++            ArchitectureSourceSetLookupWork? work = null)
+         {
+             _document = document;
+             _projectUniverse = projectUniverse;
++            _work = work;
+ 
+             // Every declared set is resolved eagerly, so an unusable or empty declaration is a
+             // policy error whether or not a contract happens to reference it.
+@@ -635,7 +640,16 @@ internal static class ArchitectureSourceSetExpander
+ 
+                 string[] matches = set.Kind == ArchitectureSourceSetKind.Project
+                     ? universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray()
+-                    : universe.Where(candidate => NamespaceGlobPattern.Parse(glob).Match(candidate).Matched).ToArray();
++                    : universe.Where(candidate =>
++                    {
++                        if (_work is not null)
++                        {
++                            _work.NamespaceGlobParses++;
++                            _work.NamespaceGlobCandidateChecks++;
++                        }
++
++                        return NamespaceGlobPattern.Parse(glob).Match(candidate).Matched;
++                    }).ToArray();
+ 
+                 if (matches.Length == 0 && !set.Optional)
+                 {
+@@ -676,6 +690,25 @@ internal static class ArchitectureSourceSetExpander
+         private bool IsInUniverse(ArchitectureSourceSetKind kind, string value)
+         {
+             IReadOnlyList<string> universe = Universe(kind);
++            if (_work is not null)
++            {
++                _work.ExplicitMemberMembershipQueries++;
++                _work.ExplicitMemberMembershipProbes++;
++                if (universe.Count > 0 || kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null)
++                {
++                    int scanned = 0;
++                    foreach (string candidate in universe)
++                    {
++                        scanned++;
++                        if (StringComparer.Ordinal.Equals(candidate, value))
++                        {
++                            break;
++                        }
++                    }
++
++                    _work.ExplicitMemberUniverseEntriesScanned += scanned;
++                }
++            }
+ 
+             // A policy that declares no targets or no projects is a small policy that names its
+             // sources directly; there is nothing to check the member against in that case.
+@@ -683,12 +716,24 @@ internal static class ArchitectureSourceSetExpander
+                 || universe.Contains(value, StringComparer.Ordinal);
+         }
+ 
+-        private IReadOnlyList<string> Universe(ArchitectureSourceSetKind kind) => kind switch
++        private IReadOnlyList<string> Universe(ArchitectureSourceSetKind kind)
+         {
+-            ArchitectureSourceSetKind.Assembly => _document.Analysis.TargetAssemblies,
+-            ArchitectureSourceSetKind.Layer => _document.Layers.Keys.ToArray(),
+-            _ => _projectUniverse ?? _document.Analysis.Projects
+-        };
++            if (kind == ArchitectureSourceSetKind.Layer)
++            {
++                string[] layers = _document.Layers.Keys.ToArray();
++                if (_work is not null)
++                {
++                    _work.LayerUniverseMaterializations++;
++                    _work.LayerUniverseEntriesMaterialized += layers.Length;
++                }
++
++                return layers;
++            }
++
++            return kind == ArchitectureSourceSetKind.Assembly
++                ? _document.Analysis.TargetAssemblies
++                : _projectUniverse ?? _document.Analysis.Projects;
++        }
+ 
+         private static string UniverseName(ArchitectureSourceSetKind kind) => kind switch
+         {
+diff --git a/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetLookupWork.cs b/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetLookupWork.cs
+new file mode 100644
+index 00000000..3bba3b84
+--- /dev/null
++++ b/src/ArchLinterNet.Core/Contracts/ArchitectureSourceSetLookupWork.cs
+@@ -0,0 +1,21 @@
++namespace ArchLinterNet.Core.Contracts;
++
++/// <summary>Optional deterministic work counts used by source-set lookup evidence and tests.</summary>
++internal sealed class ArchitectureSourceSetLookupWork
++{
++    internal long NamespaceGlobParses { get; set; }
++
++    internal long NamespaceGlobCandidateChecks { get; set; }
++
++    internal long ExplicitMemberMembershipQueries { get; set; }
++
++    internal long ExplicitMemberMembershipProbes { get; set; }
++
++    internal long ExplicitMemberUniverseEntriesScanned { get; set; }
++
++    internal long ExplicitMemberUniverseEntriesIndexed { get; set; }
++
++    internal long LayerUniverseMaterializations { get; set; }
++
++    internal long LayerUniverseEntriesMaterialized { get; set; }
++}
+diff --git a/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffWork.cs b/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffWork.cs
+new file mode 100644
+index 00000000..99f5969a
+--- /dev/null
++++ b/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffWork.cs
+@@ -0,0 +1,11 @@
++namespace ArchLinterNet.Core.Contracts;
++
++/// <summary>Optional deterministic work counts used by public API snapshot diff tests and evidence.</summary>
++internal sealed class PublicApiSnapshotDiffWork
++{
++    internal long ActualIdentityGroupsScannedForWildcardBinding { get; set; }
++
++    internal long ActualIdentityGroupsIndexedForWildcardBinding { get; set; }
++
++    internal long WildcardBindingLookups { get; set; }
++}
+diff --git a/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffer.cs b/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffer.cs
+index 21055538..2a658f13 100644
+--- a/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffer.cs
++++ b/src/ArchLinterNet.Core/Contracts/PublicApiSnapshotDiffer.cs
+@@ -21,6 +21,23 @@ public static class PublicApiSnapshotDiffer
+     public static PublicApiDelta Diff(
+         IReadOnlyCollection<PublicApiSnapshotEntry> declared,
+         IReadOnlyCollection<PublicApiSnapshotEntry> actual)
++    {
++        return DiffCore(declared, actual, work: null);
++    }
++
++    internal static PublicApiDelta DiffWithWork(
++        IReadOnlyCollection<PublicApiSnapshotEntry> declared,
++        IReadOnlyCollection<PublicApiSnapshotEntry> actual,
++        PublicApiSnapshotDiffWork work)
++    {
++        ArgumentNullException.ThrowIfNull(work);
++        return DiffCore(declared, actual, work);
++    }
++
++    private static PublicApiDelta DiffCore(
++        IReadOnlyCollection<PublicApiSnapshotEntry> declared,
++        IReadOnlyCollection<PublicApiSnapshotEntry> actual,
++        PublicApiSnapshotDiffWork? work)
+     {
+         ArgumentNullException.ThrowIfNull(declared);
+         ArgumentNullException.ThrowIfNull(actual);
+@@ -52,7 +69,7 @@ public static class PublicApiSnapshotDiffer
+ 
+         Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity = GroupByIdentity(unmatchedActual);
+         Dictionary<(string, string), List<PublicApiSnapshotEntry>> declaredByIdentity =
+-            GroupByIdentity(BindWildcards(unmatchedDeclared, actualByIdentity));
++            GroupByIdentity(BindWildcards(unmatchedDeclared, actualByIdentity, work));
+ 
+         foreach ((string Assembly, string Identity) key in declaredByIdentity.Keys.Concat(actualByIdentity.Keys)
+                      .Distinct()
+@@ -117,7 +134,8 @@ public static class PublicApiSnapshotDiffer
+     // removal, which is the honest outcome for an inline entry the policy never attributed.
+     private static List<PublicApiSnapshotEntry> BindWildcards(
+         List<PublicApiSnapshotEntry> declared,
+-        Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity)
++        Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity,
++        PublicApiSnapshotDiffWork? work)
+     {
+         List<PublicApiSnapshotEntry> bound = new(declared.Count);
+ 
+@@ -129,9 +147,22 @@ public static class PublicApiSnapshotDiffer
+                 continue;
+             }
+ 
++            if (work is not null)
++            {
++                work.WildcardBindingLookups++;
++            }
++
+             string identity = PublicApiSignatureIdentity.Compute(entry.Signature);
+             string? assembly = actualByIdentity.Keys
+-                .Where(key => string.Equals(key.Item2, identity, StringComparison.Ordinal))
++                .Where(key =>
++                {
++                    if (work is not null)
++                    {
++                        work.ActualIdentityGroupsScannedForWildcardBinding++;
++                    }
++
++                    return string.Equals(key.Item2, identity, StringComparison.Ordinal);
++                })
+                 .Select(key => key.Item1)
+                 .OrderBy(name => name, StringComparer.Ordinal)
+                 .FirstOrDefault();
+diff --git a/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceSetAndPublicApiLookupEvidenceTests.cs b/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceSetAndPublicApiLookupEvidenceTests.cs
+new file mode 100644
+index 00000000..aa547c51
+--- /dev/null
++++ b/tests/ArchLinterNet.Core.Tests/Benchmarking/SourceSetAndPublicApiLookupEvidenceTests.cs
+@@ -0,0 +1,318 @@
++using System.Diagnostics;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.Json;
++using ArchLinterNet.Core.Contracts;
++using ArchLinterNet.Core.Model;
++using NUnit.Framework;
++
++namespace ArchLinterNet.Core.Tests.Benchmarking;
++
++[TestFixture]
++public sealed class SourceSetAndPublicApiLookupEvidenceTests
++{
++    private static readonly int[] _sizes = [32, 128, 512];
++    private const int ExplicitMemberCount = 8;
++    private const int Repetitions = 7;
++    private static readonly string[] _namespaceGlobs =
++    [
++        "Acme.Layer.*",
++        "Acme.*.*",
++        "Acme.Layer.Node0001",
++        "Acme.*.Node0002",
++    ];
++
++    [Test]
++    public void SourceSetLookupWorkHasDeterministicCountersAndCanonicalOutput()
++    {
++        foreach (int layerCount in _sizes)
++        {
++            SourceSetFixture fixture = CreateSourceSetFixture(layerCount);
++            ArchitectureSourceSetLookupWork work = new();
++            ArchitectureSourceSetExpander.SourceSetResolver resolver =
++                new(fixture.Document, work: work);
++            ArchitectureSourceSetResolution resolution = resolver.Resolutions.Single();
++            string canonicalSha256 = CanonicalSourceSetSha256(resolver, resolution);
++
++            Assert.Multiple(() =>
++            {
++                Assert.That(resolution.ResolvedSources, Is.EqualTo(fixture.ExpectedSources));
++                Assert.That(work.NamespaceGlobCandidateChecks,
++                    Is.EqualTo((long)layerCount * _namespaceGlobs.Length));
++                Assert.That(work.NamespaceGlobParses, Is.EqualTo(_namespaceGlobs.Length));
++                Assert.That(work.ExplicitMemberMembershipQueries, Is.EqualTo(ExplicitMemberCount));
++                Assert.That(work.ExplicitMemberMembershipProbes, Is.EqualTo(ExplicitMemberCount));
++                Assert.That(work.ExplicitMemberUniverseEntriesScanned, Is.Zero);
++                Assert.That(work.ExplicitMemberUniverseEntriesIndexed, Is.EqualTo(layerCount));
++                Assert.That(work.LayerUniverseMaterializations, Is.EqualTo(1));
++                Assert.That(work.LayerUniverseEntriesMaterialized, Is.EqualTo(layerCount));
++                Assert.That(canonicalSha256, Is.EqualTo(CanonicalSourceSetSha256(fixture)));
++            });
++        }
++    }
++
++    [Test]
++    public void PublicApiWildcardLookupWorkHasDeterministicCountersAndCanonicalOutput()
++    {
++        foreach (int wildcardCount in _sizes)
++        {
++            foreach (int actualIdentityCount in _sizes)
++            {
++                PublicApiSnapshotEntry[] declared = CreateWildcardDeclarations(wildcardCount);
++                PublicApiSnapshotEntry[] actual = CreateActualEntries(actualIdentityCount);
++                PublicApiSnapshotDiffWork work = new();
++                PublicApiDelta delta = PublicApiSnapshotDiffer.DiffWithWork(declared, actual, work);
++
++                Assert.Multiple(() =>
++                {
++                    Assert.That(work.WildcardBindingLookups, Is.EqualTo(wildcardCount));
++                    Assert.That(work.ActualIdentityGroupsScannedForWildcardBinding, Is.Zero);
++                    Assert.That(work.ActualIdentityGroupsIndexedForWildcardBinding,
++                        Is.EqualTo(actualIdentityCount));
++                    Assert.That(delta.Changed, Has.Count.EqualTo(Math.Min(wildcardCount, actualIdentityCount)));
++                    Assert.That(delta.Removed, Has.Count.EqualTo(Math.Max(wildcardCount - actualIdentityCount, 0)));
++                    Assert.That(delta.Added, Has.Count.EqualTo(Math.Max(actualIdentityCount - wildcardCount, 0)));
++                    Assert.That(CanonicalDeltaSha256(delta),
++                        Is.EqualTo(CanonicalDeltaSha256(PublicApiSnapshotDiffer.Diff(declared, actual))));
++                });
++            }
++        }
++    }
++
++    [Test, Explicit("Captures issue #1143 lookup work, timing, allocation, and canonical evidence.")]
++    public void CaptureLookupEvidence()
++    {
++        foreach (int size in _sizes)
++        {
++            CaptureSourceSetSamples(size);
++        }
++
++        foreach (int wildcardCount in _sizes)
++        {
++            foreach (int actualIdentityCount in _sizes)
++            {
++                CapturePublicApiSamples(wildcardCount, actualIdentityCount);
++            }
++        }
++    }
++
++    private static void CaptureSourceSetSamples(int layerCount)
++    {
++        SourceSetFixture fixture = CreateSourceSetFixture(layerCount);
++        ArchitectureSourceSetLookupWork work = new();
++        ArchitectureSourceSetExpander.SourceSetResolver observedResolver =
++            new(fixture.Document, work: work);
++        string canonicalSha256 = CanonicalSourceSetSha256(observedResolver, observedResolver.Resolutions.Single());
++        List<SourceSetSample> samples = [];
++
++        // Warm the same operation before collecting individual samples.
++        _ = MeasureSourceSet(fixture.Document);
++        for (int repeat = 1; repeat <= Repetitions; repeat++)
++        {
++            samples.Add(MeasureSourceSet(fixture.Document));
++        }
++
++        TestContext.WriteLine(JsonSerializer.Serialize(new
++        {
++            family = "source-set-layer-universe",
++            sourceRevision = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION")
++                ?? "working-tree",
++            runtime = Environment.Version.ToString(),
++            os = RuntimeInformation.OSDescription,
++            architecture = RuntimeInformation.ProcessArchitecture.ToString(),
++            processorCount = Environment.ProcessorCount,
++            layerCount,
++            explicitMemberCount = ExplicitMemberCount,
++            authoredNamespaceGlobs = _namespaceGlobs.Length,
++            namespaceGlobCandidateChecks = work.NamespaceGlobCandidateChecks,
++            namespaceGlobParses = work.NamespaceGlobParses,
++            explicitMemberMembershipQueries = work.ExplicitMemberMembershipQueries,
++            explicitMemberMembershipProbes = work.ExplicitMemberMembershipProbes,
++            explicitMemberUniverseEntriesScanned = work.ExplicitMemberUniverseEntriesScanned,
++            explicitMemberUniverseEntriesIndexed = work.ExplicitMemberUniverseEntriesIndexed,
++            layerUniverseMaterializations = work.LayerUniverseMaterializations,
++            layerUniverseEntriesMaterialized = work.LayerUniverseEntriesMaterialized,
++            medianElapsedMilliseconds = Median(samples.Select(sample => sample.ElapsedMilliseconds)),
++            elapsedMillisecondsSamples = samples.Select(sample => sample.ElapsedMilliseconds).ToArray(),
++            medianAllocatedBytes = Median(samples.Select(sample => (double)sample.AllocatedBytes)),
++            allocatedBytesSamples = samples.Select(sample => sample.AllocatedBytes).ToArray(),
++            medianRetainedManagedBytesApproximate = Median(
++                samples.Select(sample => (double)sample.RetainedManagedBytesApproximate)),
++            retainedManagedBytesApproximateSamples = samples
++                .Select(sample => sample.RetainedManagedBytesApproximate).ToArray(),
++            canonicalSha256
++        }));
++    }
++
++    private static void CapturePublicApiSamples(int wildcardCount, int actualIdentityCount)
++    {
++        PublicApiSnapshotEntry[] declared = CreateWildcardDeclarations(wildcardCount);
++        PublicApiSnapshotEntry[] actual = CreateActualEntries(actualIdentityCount);
++        PublicApiSnapshotDiffWork work = new();
++        PublicApiDelta observedDelta = PublicApiSnapshotDiffer.DiffWithWork(declared, actual, work);
++        string canonicalSha256 = CanonicalDeltaSha256(observedDelta);
++        List<PublicApiSample> samples = [];
++
++        _ = MeasurePublicApi(declared, actual);
++        for (int repeat = 1; repeat <= Repetitions; repeat++)
++        {
++            samples.Add(MeasurePublicApi(declared, actual));
++        }
++
++        TestContext.WriteLine(JsonSerializer.Serialize(new
++        {
++            family = "public-api-legacy-wildcard-binding",
++            sourceRevision = Environment.GetEnvironmentVariable("ARCH_LINTERNET_BENCHMARK_REVISION")
++                ?? "working-tree",
++            runtime = Environment.Version.ToString(),
++            os = RuntimeInformation.OSDescription,
++            architecture = RuntimeInformation.ProcessArchitecture.ToString(),
++            processorCount = Environment.ProcessorCount,
++            wildcardCount,
++            actualIdentityCount,
++            wildcardBindingLookups = work.WildcardBindingLookups,
++            actualIdentityGroupsScannedForWildcardBinding = work.ActualIdentityGroupsScannedForWildcardBinding,
++            actualIdentityGroupsIndexedForWildcardBinding = work.ActualIdentityGroupsIndexedForWildcardBinding,
++            medianElapsedMilliseconds = Median(samples.Select(sample => sample.ElapsedMilliseconds)),
++            elapsedMillisecondsSamples = samples.Select(sample => sample.ElapsedMilliseconds).ToArray(),
++            medianAllocatedBytes = Median(samples.Select(sample => (double)sample.AllocatedBytes)),
++            allocatedBytesSamples = samples.Select(sample => sample.AllocatedBytes).ToArray(),
++            retainedMemory = new
++            {
++                status = "not-measured",
++                reason = "The binding lookup is a temporary local structure; this in-process harness does not measure per-call peak retained memory. Allocated bytes are measured."
++            },
++            canonicalSha256
++        }));
++    }
++
++    private static SourceSetSample MeasureSourceSet(ArchitectureContractDocument document)
++    {
++        long retainedBefore = GC.GetTotalMemory(forceFullCollection: true);
++        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
++        long start = Stopwatch.GetTimestamp();
++        ArchitectureSourceSetExpander.SourceSetResolver resolver = new(document);
++        double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
++        long retainedBytes = GC.GetTotalMemory(forceFullCollection: true) - retainedBefore;
++        GC.KeepAlive(resolver);
++
++        return new SourceSetSample(elapsedMilliseconds, allocatedBytes, retainedBytes);
++    }
++
++    private static PublicApiSample MeasurePublicApi(
++        IReadOnlyCollection<PublicApiSnapshotEntry> declared,
++        IReadOnlyCollection<PublicApiSnapshotEntry> actual)
++    {
++        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
++        long start = Stopwatch.GetTimestamp();
++        PublicApiDelta delta = PublicApiSnapshotDiffer.Diff(declared, actual);
++        double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
++        GC.KeepAlive(delta);
++
++        return new PublicApiSample(elapsedMilliseconds, allocatedBytes);
++    }
++
++    private static SourceSetFixture CreateSourceSetFixture(int layerCount)
++    {
++        Dictionary<string, ArchitectureLayer> layers = new(StringComparer.Ordinal);
++        for (int index = 1; index <= layerCount; index++)
++        {
++            layers.Add($"Acme.Layer.Node{index:D4}", new ArchitectureLayer());
++        }
++
++        string[] universe = layers.Keys.ToArray();
++        string[] members = universe[^ExplicitMemberCount..];
++        ArchitectureContractDocument document = new()
++        {
++            Layers = layers,
++            SourceSets = new Dictionary<string, ArchitectureSourceSet>(StringComparer.Ordinal)
++            {
++                ["layers"] = new()
++                {
++                    Kind = ArchitectureSourceSetKind.Layer,
++                    Members = members.ToList(),
++                    Globs = _namespaceGlobs.ToList(),
++                },
++            },
++        };
++
++        return new SourceSetFixture(
++            document,
++            universe.OrderBy(source => source, StringComparer.Ordinal).ToArray());
++    }
++
++    private static PublicApiSnapshotEntry[] CreateWildcardDeclarations(int count)
++    {
++        return Enumerable.Range(0, count)
++            .Select(index => new PublicApiSnapshotEntry(
++                PublicApiSnapshotDiffer.WildcardAssembly,
++                $"method Synthetic.Api.Type{index:D5}.Call(): System.Void"))
++            .ToArray();
++    }
++
++    private static PublicApiSnapshotEntry[] CreateActualEntries(int count)
++    {
++        return Enumerable.Range(0, count)
++            .Select(index => new PublicApiSnapshotEntry(
++                "Synthetic.Assembly",
++                $"method Synthetic.Api.Type{index:D5}.Call(): System.Int32"))
++            .ToArray();
++    }
++
++    private static string CanonicalSourceSetSha256(
++        ArchitectureSourceSetExpander.SourceSetResolver resolver,
++        ArchitectureSourceSetResolution resolution)
++    {
++        IEnumerable<string> canonical = resolution.ResolvedSources
++            .Select(source => $"{source}|{resolver.SelectorFor(resolution.Name, source)}");
++        return Sha256(string.Join('\n', canonical));
++    }
++
++    private static string CanonicalSourceSetSha256(SourceSetFixture fixture)
++    {
++        // Every explicit member is visited before the globs and retains its own selector.
++        HashSet<string> explicitMembers = fixture.Document.SourceSets["layers"].Members.ToHashSet(StringComparer.Ordinal);
++        IEnumerable<string> canonical = fixture.ExpectedSources.Select(source =>
++            $"{source}|{(explicitMembers.Contains(source) ? source : _namespaceGlobs[0])}");
++        return Sha256(string.Join('\n', canonical));
++    }
++
++    private static string CanonicalDeltaSha256(PublicApiDelta delta)
++    {
++        IEnumerable<string> canonical = delta.Added.Select(entry =>
++                $"added|{entry.AssemblyName}|{entry.Signature}|{entry.PreviousSignature}")
++            .Concat(delta.Removed.Select(entry =>
++                $"removed|{entry.AssemblyName}|{entry.Signature}|{entry.PreviousSignature}"))
++            .Concat(delta.Changed.Select(entry =>
++                $"changed|{entry.AssemblyName}|{entry.Signature}|{entry.PreviousSignature}"));
++        return Sha256(string.Join('\n', canonical));
++    }
++
++    private static string Sha256(string value)
++    {
++        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
++    }
++
++    private static double Median(IEnumerable<double> values)
++    {
++        double[] ordered = values.Order().ToArray();
++        int middle = ordered.Length / 2;
++        return ordered.Length % 2 == 0
++            ? (ordered[middle - 1] + ordered[middle]) / 2
++            : ordered[middle];
++    }
++
++    private sealed record SourceSetFixture(
++        ArchitectureContractDocument Document,
++        string[] ExpectedSources);
++
++    private sealed record SourceSetSample(
++        double ElapsedMilliseconds,
++        long AllocatedBytes,
++        long RetainedManagedBytesApproximate);
++
++    private sealed record PublicApiSample(double ElapsedMilliseconds, long AllocatedBytes);
++}

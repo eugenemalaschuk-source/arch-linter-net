@@ -195,8 +195,8 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
         ArchitectureSourceSetExpander.SourceSetResolver resolver = new(document);
         double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-        GC.KeepAlive(resolver);
         long retainedBytes = GC.GetTotalMemory(forceFullCollection: true) - retainedBefore;
+        GC.KeepAlive(resolver);
 
         return new SourceSetSample(elapsedMilliseconds, allocatedBytes, retainedBytes);
     }
@@ -274,7 +274,7 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
     private static string CanonicalSourceSetSha256(SourceSetFixture fixture)
     {
         // Every explicit member is visited before the globs and retains its own selector.
-        HashSet<string> explicitMembers = fixture.Document.SourceSets["layers"].Members.ToHashSet(StringComparer.Ordinal);
+        var explicitMembers = fixture.Document.SourceSets["layers"].Members.ToHashSet(StringComparer.Ordinal);
         IEnumerable<string> canonical = fixture.ExpectedSources.Select(source =>
             $"{source}|{(explicitMembers.Contains(source) ? source : _namespaceGlobs[0])}");
         return Sha256(string.Join('\n', canonical));
