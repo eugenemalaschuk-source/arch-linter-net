@@ -7,7 +7,9 @@ explicit authored range, the versioned successful report it emits, and the fail-
 diagnostic surface that replaces a report whenever analysis cannot be canonically completed.
 `release-architecture-forensics` remains the semantic authority for what the evidence means;
 this capability defines how evidence is produced and surfaced.
+
 ## Requirements
+
 ### Requirement: History command family and authored range operands
 The shipped CLI SHALL expose a `history` command family whose `analyze`
 subcommand runs canonical Release Architecture Forensics analysis and emits the
@@ -196,7 +198,10 @@ formed only from `G0` edges whose already quantized combined weight is greater
 than or equal to the threshold. A cluster SHALL contain at least two members,
 remain endpoint-cohort-local, sort members by canonical scalar-value path, and
 retain only qualifying edges for its maximum and nine-place half-even aggregate.
-Without a threshold, the result SHALL retain pair evidence and expose no
+Within each cohort, cluster component identification and qualifying-edge
+assignment SHALL require O(V+E) work before the existing canonical sorting,
+where V is the number of incident vertices and E is the number of qualifying
+edges. Without a threshold, the result SHALL retain pair evidence and expose no
 clusters.
 
 #### Scenario: Task-only pair remains outside the base graph
@@ -210,6 +215,12 @@ clusters.
   the configured threshold is `.600000000`
 - **THEN** the cluster `{A,B,C}` exposes maximum `.700000000` and aggregate
   `1.300000000` from AB and BC only
+
+#### Scenario: Disconnected pairs are assigned in one linear pass
+- **WHEN** a cohort contains N disconnected threshold-qualified edges among 2N vertices
+- **THEN** the result contains N two-member clusters with each edge assigned
+  once, and component identification and edge assignment require O(V+E) work
+  before canonical sorting
 
 ### Requirement: UTF-8 canonical JSON stdout boundary
 When `history analyze` selects `json`, the CLI SHALL emit the successful
