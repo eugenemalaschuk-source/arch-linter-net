@@ -193,7 +193,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
                 ? checked(edgeCount * componentCount)
                 : edgeCount;
             Assert.That(observed.CoChangeClusterEdgeVisits, Is.EqualTo(expectedVisits), input.WorkloadId);
-            var pairedDelta = observed.BuildMilliseconds - unobserved.BuildMilliseconds;
+            decimal pairedDelta = observed.BuildMilliseconds - unobserved.BuildMilliseconds;
             unobservedBuildMilliseconds.Add(unobserved.BuildMilliseconds);
             observedBuildMilliseconds.Add(observed.BuildMilliseconds);
             clusterBuildMilliseconds.Add(observed.ClusterBuildMilliseconds);
@@ -309,7 +309,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
     private static CommitEvidence CreateCommit(string id)
     {
         var objectId = GitObjectId.FromBytes(Convert.FromHexString(id));
-        var identityBytes = "Fixture <fixture@example.com> 0 +0000"u8.ToArray();
+        byte[] identityBytes = "Fixture <fixture@example.com> 0 +0000"u8.ToArray();
         var identity = GitIdentityHeader.Parse("author", identityBytes, id);
         GitCommit commit = new(objectId, default, [], identity, identity, [], []);
         return new CommitEvidence(commit, "fixture@example.com", [], []);
