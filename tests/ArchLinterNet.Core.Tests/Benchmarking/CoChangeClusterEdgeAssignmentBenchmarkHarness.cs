@@ -1,0 +1,333 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ArchLinterNet.Core.Contracts;
+using ArchLinterNet.Core.History;
+using ArchLinterNet.Core.History.Evidence;
+using ArchLinterNet.Core.History.Git;
+using ArchLinterNet.Core.Profiling;
+using ArchLinterNet.Core.Resolution;
+using NUnit.Framework;
+
+namespace ArchLinterNet.Core.Tests.Benchmarking;
+
+[TestFixture]
+[NonParallelizable]
+public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
+{
+    private const int SampleCount = 3;
+    private static readonly JsonSerializerOptions _jsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    [Test]
+    public void NullThresholdSkipsClusterWorkAndInstrumentation()
+    {
+        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
+        BenchmarkHistoryWorkloadInput input = ReadWorkloads(repositoryRoot)
+            .Single(static workload => workload.WorkloadId == "synthetic-history-cochange-disconnected-small");
+        CoChangeFixture fixture = CreateFixture(input);
+        BenchmarkWorkObserver observer = new();
+
+        CoChangeGraph graph = new CoChangeGraphBuilder(CreateConfiguration(null), observer)
+            .Build(fixture.Files, fixture.Commits, []);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(graph.Clusters, Is.Empty);
+            Assert.That(observer.CoChangeClusterEdgeVisits, Is.Zero);
+            Assert.That(observer.CoChangeClusterBuildElapsedTicks, Is.Zero);
+        });
+    }
+
+    [Test]
+    [Explicit("Environment-labelled before/after evidence for issue #1140; reuses #502/#1123 History workloads.")]
+    [CancelAfter(600_000)]
+    public void CaptureCoChangeClusterEvidence()
+    {
+        string stage = Environment.GetEnvironmentVariable("ARCH_LINTERNET_COCHANGE_CAPTURE_STAGE") ?? string.Empty;
+        Assert.That(stage, Is.AnyOf("before", "after"),
+            "Set ARCH_LINTERNET_COCHANGE_CAPTURE_STAGE to before or after.");
+
+        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
+        BenchmarkHistoryWorkloadInput[] inputs = ReadWorkloads(repositoryRoot).ToArray();
+        Assert.That(inputs, Has.Length.EqualTo(6));
+        WorkloadEvidence[] workloads = inputs.Select(input => CaptureWorkload(input, stage)).ToArray();
+        var evidence = new
+        {
+            schemaVersion = "issue-1140-cochange-cluster-edge-assignment-evidence/v1",
+            captureStage = stage,
+            capturedAtUtc = DateTimeOffset.UtcNow,
+            sourceRevision = ReadSourceRevision(repositoryRoot),
+            trackedCheckoutDirty = IsTrackedCheckoutDirty(repositoryRoot),
+            builderSourceSha256 = ReadBuilderSourceSha256(repositoryRoot),
+            runtime = RuntimeInformation.FrameworkDescription,
+            os = RuntimeInformation.OSDescription,
+            architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+            processorCount = Environment.ProcessorCount,
+            serverGc = System.Runtime.GCSettings.IsServerGC,
+            measurementBoundary = "CoChangeGraphBuilder.Build over prebuilt canonical logical files and commit evidence; cluster timer covers threshold filtering, cohort component discovery, edge assignment, and canonical cluster sorting.",
+            preImplementationEffectContract = new
+            {
+                currentWork = "For a disconnected cohort with E independent edges and K=E components, the existing per-component edge filter examines E*K edges. A dense cohort has one component and examines E edges.",
+                targetWork = "Build component membership once, then examine each threshold-qualified edge once for component assignment, plus existing canonical sorting.",
+                expectedLocalEffect = "The 5,000-edge disconnected catalog shape drops component-assignment edge visits from 25,000,000 to 5,000. Dense shapes remain E visits; required sorting remains.",
+                successCriterion = "Every disconnected workload records E visits after the change and every canonical cluster SHA-256 matches its before capture. The 5,000-edge disconnected median cluster-build time is at least 2x lower, while dense and small unobserved build medians show no repeatable slowdown above 10% and no retained-heap increase above 25%.",
+                killCriterion = "Reject on any canonical cluster hash mismatch, disconnected work above E visits after the change, less than 2x lower median cluster time at E=5,000, or repeatable dense/small unobserved build slowdown above 10% or retained-heap growth above 25%.",
+                memoryBoundary = "Per-thread allocated bytes and approximate retained managed-heap delta are measured; process peak working set is not measured."
+            },
+            workloads
+        };
+
+        string evidenceDirectory = Path.Combine(
+            repositoryRoot,
+            "docs",
+            "internal",
+            "large-solution-benchmarking",
+            "evidence",
+            "issue-1140");
+        Directory.CreateDirectory(evidenceDirectory);
+        string evidencePath = Path.Combine(evidenceDirectory, stage == "before" ? "before.json" : "after.json");
+        byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(evidence, _jsonOptions);
+        File.WriteAllBytes(evidencePath, serialized);
+        TestContext.Out.WriteLine($"Captured issue #1140 {stage} evidence: {evidencePath}");
+        TestContext.Out.WriteLine(Encoding.UTF8.GetString(serialized));
+    }
+
+    private static WorkloadEvidence CaptureWorkload(BenchmarkHistoryWorkloadInput input, string stage)
+    {
+        CoChangeFixture fixture = CreateFixture(input);
+        CoChangeGraph warmup = Build(fixture, withObserver: false);
+        string canonicalClusterSha256 = ClusterIdentity(warmup);
+        Assert.That(warmup.Clusters, Has.Count.EqualTo(input.Dimensions["component_count"]), input.WorkloadId);
+        GC.KeepAlive(warmup);
+
+        List<Sample> samples = new(SampleCount);
+        for (int ordinal = 0; ordinal < SampleCount; ordinal++)
+        {
+            RunSample unobserved = CaptureSample(fixture, withObserver: false);
+            RunSample observed = CaptureSample(fixture, withObserver: true);
+            Assert.That(unobserved.CanonicalClusterSha256, Is.EqualTo(canonicalClusterSha256), input.WorkloadId);
+            Assert.That(observed.CanonicalClusterSha256, Is.EqualTo(canonicalClusterSha256), input.WorkloadId);
+
+            long edgeCount = input.Dimensions["edge_count"];
+            long componentCount = input.Dimensions["component_count"];
+            long expectedVisits = stage == "before" && input.Family == "co_change_disconnected_components"
+                ? checked(edgeCount * componentCount)
+                : edgeCount;
+            Assert.That(observed.CoChangeClusterEdgeVisits, Is.EqualTo(expectedVisits), input.WorkloadId);
+            samples.Add(new Sample(
+                unobserved.BuildMilliseconds,
+                unobserved.AllocatedBytes,
+                unobserved.RetainedManagedHeapDeltaBytes,
+                observed.BuildMilliseconds,
+                observed.ClusterBuildMilliseconds,
+                observed.CoChangeClusterEdgeVisits,
+                observed.AllocatedBytes,
+                observed.RetainedManagedHeapDeltaBytes,
+                observed.BuildMilliseconds - unobserved.BuildMilliseconds,
+                observed.CanonicalClusterSha256));
+        }
+
+        decimal medianUnobservedBuild = Median(samples.Select(static sample => sample.UnobservedBuildMilliseconds));
+        decimal medianObservedBuild = Median(samples.Select(static sample => sample.ObservedBuildMilliseconds));
+        decimal medianClusterBuild = Median(samples.Select(static sample => sample.ClusterBuildMilliseconds));
+        decimal clusterPhaseShare = medianObservedBuild == 0 ? 0 : medianClusterBuild / medianObservedBuild;
+        return new WorkloadEvidence(
+            input.WorkloadId,
+            input.Family,
+            input.InputSha256,
+            input.ExpectedOutputSha256,
+            input.Dimensions,
+            canonicalClusterSha256,
+            input.Dimensions["edge_count"],
+            input.Dimensions["component_count"],
+            stage == "before" && input.Family == "co_change_disconnected_components"
+                ? checked((long)input.Dimensions["edge_count"] * input.Dimensions["component_count"])
+                : input.Dimensions["edge_count"],
+            medianUnobservedBuild,
+            medianObservedBuild,
+            medianClusterBuild,
+            clusterPhaseShare,
+            clusterPhaseShare >= 1 ? null : 1m / (1m - clusterPhaseShare),
+            samples);
+    }
+
+    private static RunSample CaptureSample(CoChangeFixture fixture, bool withObserver)
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        long heapBefore = GC.GetTotalMemory(forceFullCollection: true);
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long startTicks = Stopwatch.GetTimestamp();
+        BenchmarkWorkObserver? observer = withObserver ? new BenchmarkWorkObserver() : null;
+        CoChangeGraph graph = new CoChangeGraphBuilder(CreateConfiguration(0m), observer)
+            .Build(fixture.Files, fixture.Commits, []);
+        decimal buildMilliseconds = (decimal)Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        long heapAfter = GC.GetTotalMemory(forceFullCollection: true);
+        string identity = ClusterIdentity(graph);
+        GC.KeepAlive(graph);
+        return new RunSample(
+            buildMilliseconds,
+            observer is null ? 0 : observer.CoChangeClusterBuildElapsedTicks * 1000m / Stopwatch.Frequency,
+            observer?.CoChangeClusterEdgeVisits ?? 0,
+            allocatedBytes,
+            heapAfter - heapBefore,
+            identity);
+    }
+
+    private static CoChangeGraph Build(CoChangeFixture fixture, bool withObserver)
+        => new CoChangeGraphBuilder(CreateConfiguration(0m), withObserver ? new BenchmarkWorkObserver() : null)
+            .Build(fixture.Files, fixture.Commits, []);
+
+    private static CoChangeFixture CreateFixture(BenchmarkHistoryWorkloadInput input)
+    {
+        int vertexCount = input.Dimensions["vertex_count"];
+        List<FileEvent>[] eventsByVertex = Enumerable.Range(0, vertexCount).Select(static _ => new List<FileEvent>()).ToArray();
+        List<CommitEvidence> commits = [];
+        int sequence = 1;
+        foreach (BenchmarkHistoryInputRecord edge in input.Records.Where(static record => record.Kind == "co_change_edge"))
+        {
+            string commitId = CommitId(sequence++);
+            eventsByVertex[edge.First].Add(new FileEvent(commitId, FileEventKind.Modify, LineCountStatus.Text, 0, 0, null, null));
+            eventsByVertex[edge.Second!.Value].Add(new FileEvent(commitId, FileEventKind.Modify, LineCountStatus.Text, 0, 0, null, null));
+            commits.Add(CreateCommit(commitId));
+        }
+
+        LogicalFile[] files = Enumerable.Range(0, vertexCount)
+            .Select(index => new LogicalFile($"src/file-{index:000000}.cs", [], eventsByVertex[index]))
+            .ToArray();
+        return new CoChangeFixture(files, commits);
+    }
+
+    private static HistoryAnalysisConfiguration CreateConfiguration(decimal? threshold)
+        => new()
+        {
+            Weights = new HistoryAnalysisWeightProfiles
+            {
+                CoChange = new HistoryCoChangeWeightProfile { Commit = 1m, Task = 0m }
+            },
+            Thresholds = new HistoryAnalysisThresholds { CoChangeSignificance = threshold }
+        };
+
+    private static CommitEvidence CreateCommit(string id)
+    {
+        GitObjectId objectId = GitObjectId.FromBytes(Convert.FromHexString(id));
+        byte[] identityBytes = Encoding.UTF8.GetBytes("Fixture <fixture@example.com> 0 +0000");
+        GitIdentityHeader identity = GitIdentityHeader.Parse("author", identityBytes, id);
+        GitCommit commit = new(objectId, default, [], identity, identity, [], []);
+        return new CommitEvidence(commit, "fixture@example.com", [], []);
+    }
+
+    private static string CommitId(int sequence)
+    {
+        byte[] bytes = new byte[20];
+        BinaryPrimitives.WriteInt32BigEndian(bytes, sequence);
+        return GitObjectId.FromBytes(bytes).Hex;
+    }
+
+    private static string ClusterIdentity(CoChangeGraph graph)
+    {
+        StringBuilder text = new();
+        foreach (CoChangeCluster cluster in graph.Clusters)
+        {
+            text.Append((int)cluster.Cohort.First).Append(':').Append((int)cluster.Cohort.Second).Append('|')
+                .Append(string.Join(',', cluster.Members.Select(static member => member.CanonicalPath))).Append('|')
+                .Append(string.Join(',', cluster.Edges.Select(static edge =>
+                    $"{edge.First.CanonicalPath}:{edge.Second.CanonicalPath}:{edge.CombinedCoChange!.Value.ToString("F9", CultureInfo.InvariantCulture)}")))
+                .Append('|').Append(cluster.Maximum.ToString("F9", CultureInfo.InvariantCulture))
+                .Append('|').Append(cluster.Aggregate.ToString("F9", CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+    }
+
+    private static IEnumerable<BenchmarkHistoryWorkloadInput> ReadWorkloads(string repositoryRoot)
+        => BenchmarkHistoryInputFactory.ReadCatalog(repositoryRoot)
+            .Where(static input => input.OwnerIssue == "#1140")
+            .OrderBy(static input => input.WorkloadId, StringComparer.Ordinal);
+
+    private static decimal Median(IEnumerable<decimal> values)
+    {
+        decimal[] ordered = values.Order().ToArray();
+        return ordered[ordered.Length / 2];
+    }
+
+    private static string ReadSourceRevision(string repositoryRoot)
+        => RunGit(repositoryRoot, "rev-parse", "HEAD");
+
+    private static bool IsTrackedCheckoutDirty(string repositoryRoot)
+        => RunGit(repositoryRoot, "status", "--porcelain", "--untracked-files=no").Length > 0;
+
+    private static string ReadBuilderSourceSha256(string repositoryRoot)
+    {
+        string path = Path.Combine(repositoryRoot, "src", "ArchLinterNet.Core", "History", "Evidence", "CoChangeGraphBuilder.cs");
+        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    }
+
+    private static string RunGit(string repositoryRoot, params string[] arguments)
+    {
+        ProcessStartInfo startInfo = new("git")
+        {
+            WorkingDirectory = repositoryRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+        using Process process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Could not start git for benchmark provenance.");
+        string output = process.StandardOutput.ReadToEnd();
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"Could not capture benchmark provenance: {error}");
+        return output.Trim();
+    }
+
+    private sealed record CoChangeFixture(IReadOnlyList<LogicalFile> Files, IReadOnlyList<CommitEvidence> Commits);
+
+    private sealed record RunSample(
+        decimal BuildMilliseconds,
+        decimal ClusterBuildMilliseconds,
+        long CoChangeClusterEdgeVisits,
+        long AllocatedBytes,
+        long RetainedManagedHeapDeltaBytes,
+        string CanonicalClusterSha256);
+
+    private sealed record Sample(
+        decimal UnobservedBuildMilliseconds,
+        long UnobservedAllocatedBytes,
+        long UnobservedRetainedManagedHeapDeltaBytes,
+        decimal ObservedBuildMilliseconds,
+        decimal ClusterBuildMilliseconds,
+        long CoChangeClusterEdgeVisits,
+        long ObservedAllocatedBytes,
+        long ObservedRetainedManagedHeapDeltaBytes,
+        decimal BenchmarkObserverOverheadMilliseconds,
+        string CanonicalClusterSha256);
+
+    private sealed record WorkloadEvidence(
+        string WorkloadId,
+        string Family,
+        string CatalogInputSha256,
+        string CatalogExpectedShapeSha256,
+        IReadOnlyDictionary<string, int> Dimensions,
+        string CanonicalClusterSha256,
+        int EdgeCount,
+        int ComponentCount,
+        long ClusterEdgeVisitCount,
+        decimal MedianUnobservedGraphBuildMilliseconds,
+        decimal MedianObservedGraphBuildMilliseconds,
+        decimal MedianClusterBuildMilliseconds,
+        decimal TargetPhaseShareOfGraphBuild,
+        decimal? MaximumGraphBuildSpeedupIfClusterPhaseWereZero,
+        IReadOnlyList<Sample> Samples);
+}
