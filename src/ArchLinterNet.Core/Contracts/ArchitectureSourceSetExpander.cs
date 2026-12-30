@@ -450,6 +450,8 @@ internal static class ArchitectureSourceSetExpander
 
     internal sealed class SourceSetResolver
     {
+        private const int SmallUniverseMembershipThreshold = 32;
+
         private readonly ArchitectureContractDocument _document;
         private readonly IReadOnlyList<string>? _projectUniverse;
         private readonly ArchitectureSourceSetLookupWork? _work;
@@ -715,6 +717,24 @@ internal static class ArchitectureSourceSetExpander
             if (universe.Count == 0 && !(kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
             {
                 return true;
+            }
+
+            if (universe.Count <= SmallUniverseMembershipThreshold)
+            {
+                foreach (string candidate in universe)
+                {
+                    if (_work is not null)
+                    {
+                        _work.ExplicitMemberUniverseEntriesScanned++;
+                    }
+
+                    if (StringComparer.Ordinal.Equals(candidate, value))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             HashSet<string> membership = UniverseMembership(kind, universe);

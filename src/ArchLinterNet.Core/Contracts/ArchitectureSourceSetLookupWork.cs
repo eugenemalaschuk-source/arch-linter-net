@@ -11,7 +11,7 @@ internal sealed class ArchitectureSourceSetLookupWork
 
     internal long ExplicitMemberMembershipProbes { get; set; }
 
-    internal long ExplicitMemberUniverseEntriesScanned { get; }
+    internal long ExplicitMemberUniverseEntriesScanned { get; set; }
 
     internal long ExplicitMemberUniverseEntriesIndexed { get; set; }
 

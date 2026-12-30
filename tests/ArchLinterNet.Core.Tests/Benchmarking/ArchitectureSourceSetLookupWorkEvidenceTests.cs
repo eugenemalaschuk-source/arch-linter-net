@@ -30,6 +30,11 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         ArchitectureSourceSetExpander.SourceSetResolver resolver = new(document, work: work);
         ArchitectureSourceSetResolution resolution = resolver.Resolutions.Single();
         string[] expectedSources = universe.OrderBy(source => source, StringComparer.Ordinal).ToArray();
+        long expectedScannedEntries = layerCount <= 32
+            ? Enumerable.Range(layerCount - ExplicitMemberCount + 1, ExplicitMemberCount).Sum(static index => (long)index)
+            : 0;
+        long expectedIndexedEntries = layerCount <= 32 ? 0 : layerCount;
+        long expectedMembershipProbes = layerCount <= 32 ? 0 : ExplicitMemberCount;
 
         Assert.Multiple(() =>
         {
@@ -40,9 +45,9 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
             Assert.That(work.NamespaceGlobCandidateChecks, Is.EqualTo((long)layerCount * _globs.Length));
             Assert.That(work.NamespaceGlobParses, Is.EqualTo(_globs.Length));
             Assert.That(work.ExplicitMemberMembershipQueries, Is.EqualTo(ExplicitMemberCount));
-            Assert.That(work.ExplicitMemberMembershipProbes, Is.EqualTo(ExplicitMemberCount));
-            Assert.That(work.ExplicitMemberUniverseEntriesScanned, Is.Zero);
-            Assert.That(work.ExplicitMemberUniverseEntriesIndexed, Is.EqualTo(layerCount));
+            Assert.That(work.ExplicitMemberMembershipProbes, Is.EqualTo(expectedMembershipProbes));
+            Assert.That(work.ExplicitMemberUniverseEntriesScanned, Is.EqualTo(expectedScannedEntries));
+            Assert.That(work.ExplicitMemberUniverseEntriesIndexed, Is.EqualTo(expectedIndexedEntries));
             Assert.That(work.LayerUniverseMaterializations, Is.EqualTo(1));
             Assert.That(work.LayerUniverseEntriesMaterialized, Is.EqualTo(layerCount));
         });
