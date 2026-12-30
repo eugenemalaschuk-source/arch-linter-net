@@ -279,7 +279,8 @@ internal sealed class CoChangeGraphBuilder(
         HashSet<CoChangeVertex> visited = [];
         List<CoChangeVertex> startVertices = [.. adjacency.Keys];
         startVertices.Sort(CompareVertices);
-        List<CoChangeCluster> clusters = [];
+        Dictionary<CoChangeVertex, int> componentByVertex = [];
+        List<List<CoChangeVertex>> components = [];
         foreach (CoChangeVertex start in startVertices)
         {
             if (!visited.Add(start))
@@ -293,7 +294,44 @@ internal sealed class CoChangeGraphBuilder(
                 continue;
             }
 
-            clusters.Add(BuildCluster(cohort, members, edges, benchmarkWorkObserver, ref edgeVisits));
+            int componentId = components.Count;
+            components.Add(members);
+            foreach (CoChangeVertex member in members)
+            {
+                componentByVertex.Add(member, componentId);
+            }
+        }
+
+        List<List<CoChangePair>> componentEdges = new(components.Count);
+        for (int componentId = 0; componentId < components.Count; componentId++)
+        {
+            componentEdges.Add([]);
+        }
+
+        if (benchmarkWorkObserver is null)
+        {
+            foreach (CoChangePair edge in edges)
+            {
+                componentEdges[componentByVertex[edge.First]].Add(edge);
+            }
+        }
+        else
+        {
+            foreach (CoChangePair edge in edges)
+            {
+                edgeVisits++;
+                componentEdges[componentByVertex[edge.First]].Add(edge);
+            }
+        }
+
+        List<CoChangeCluster> clusters = new(components.Count);
+        for (int componentId = 0; componentId < components.Count; componentId++)
+        {
+            List<CoChangePair> clusterEdges = componentEdges[componentId];
+            clusterEdges.Sort(Comparer<CoChangePair>.Create(ComparePairs));
+            decimal maximum = clusterEdges.Max(static edge => edge.CombinedCoChange!.Value);
+            decimal aggregate = Quantize(clusterEdges.Sum(static edge => edge.CombinedCoChange!.Value));
+            clusters.Add(new CoChangeCluster(cohort, components[componentId], clusterEdges, maximum, aggregate));
         }
 
         return clusters;
@@ -335,42 +373,6 @@ internal sealed class CoChangeGraphBuilder(
 
         members.Sort(CompareVertices);
         return members;
-    }
-
-    private static CoChangeCluster BuildCluster(
-        CoChangeCohort cohort,
-        List<CoChangeVertex> members,
-        IReadOnlyList<CoChangePair> edges,
-        BenchmarkWorkObserver? benchmarkWorkObserver,
-        ref long edgeVisits)
-    {
-        HashSet<CoChangeVertex> memberSet = [.. members];
-        List<CoChangePair> clusterEdges;
-        if (benchmarkWorkObserver is null)
-        {
-            clusterEdges = edges
-                .Where(edge => memberSet.Contains(edge.First) && memberSet.Contains(edge.Second))
-                .OrderBy(static edge => edge, Comparer<CoChangePair>.Create(ComparePairs))
-                .ToList();
-        }
-        else
-        {
-            clusterEdges = [];
-            foreach (CoChangePair edge in edges)
-            {
-                edgeVisits++;
-                if (memberSet.Contains(edge.First) && memberSet.Contains(edge.Second))
-                {
-                    clusterEdges.Add(edge);
-                }
-            }
-
-            clusterEdges.Sort(Comparer<CoChangePair>.Create(ComparePairs));
-        }
-
-        decimal maximum = clusterEdges.Max(static edge => edge.CombinedCoChange!.Value);
-        decimal aggregate = Quantize(clusterEdges.Sum(static edge => edge.CombinedCoChange!.Value));
-        return new CoChangeCluster(cohort, members, clusterEdges, maximum, aggregate);
     }
 
     private static void AddAdjacent(

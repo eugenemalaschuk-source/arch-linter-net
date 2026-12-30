@@ -47,6 +47,42 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
     }
 
     [Test]
+    public void CatalogClusterShapesAssignEachQualifiedEdgeOnce()
+    {
+        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
+        BenchmarkHistoryWorkloadInput[] inputs = ReadWorkloads(repositoryRoot)
+            .Where(static input => input.WorkloadId.EndsWith("-small", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.That(inputs, Has.Length.EqualTo(2));
+        foreach (BenchmarkHistoryWorkloadInput input in inputs)
+        {
+            CoChangeFixture fixture = CreateFixture(input);
+            BenchmarkWorkObserver observer = new();
+            CoChangeGraph graph = new CoChangeGraphBuilder(CreateConfiguration(0m), observer)
+                .Build(fixture.Files, fixture.Commits, []);
+            CoChangeFixture reversedFixture = new(fixture.Files.Reverse().ToArray(), fixture.Commits.Reverse().ToArray());
+            CoChangeGraph reversed = Build(reversedFixture, withObserver: false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(observer.CoChangeClusterEdgeVisits, Is.EqualTo(input.Dimensions["edge_count"]), input.WorkloadId);
+                Assert.That(graph.Clusters, Has.Count.EqualTo(input.Dimensions["component_count"]), input.WorkloadId);
+                Assert.That(graph.Clusters.Sum(static cluster => cluster.Edges.Count), Is.EqualTo(input.Dimensions["edge_count"]), input.WorkloadId);
+                Assert.That(ClusterIdentity(reversed), Is.EqualTo(ClusterIdentity(graph)), input.WorkloadId);
+                if (input.Family == "co_change_disconnected_components")
+                {
+                    Assert.That(graph.Clusters.All(static cluster => cluster.Members.Count == 2 && cluster.Edges.Count == 1), Is.True);
+                }
+                else
+                {
+                    Assert.That(graph.Clusters.Single().Members, Has.Count.EqualTo(input.Dimensions["vertex_count"]));
+                }
+            });
+        }
+    }
+
+    [Test]
     [Explicit("Environment-labelled before/after evidence for issue #1140; reuses #502/#1123 History workloads.")]
     [CancelAfter(600_000)]
     public void CaptureCoChangeClusterEvidence()

@@ -7,7 +7,7 @@
 
 ## 2. Assign edges once
 
-- [ ] 2.1 Record component IDs during cohort traversal and bucket threshold-qualified edges in one cohort pass; add deterministic tests for disconnected pairs, a dense component, mixed cohorts, threshold boundaries, reordered input, and the null-threshold path.
+- [x] 2.1 Record component IDs during cohort traversal and bucket threshold-qualified edges in one cohort pass; add deterministic tests for disconnected pairs, a dense component, mixed cohorts, threshold boundaries, reordered input, and the null-threshold path.
 - [ ] 2.2 Capture and retain `after.json` from the same runner and catalog inputs; verify per-workload canonical hashes match the baseline and edge assignment visits fall from E×component-count to E for disconnected pairs.
 
 ## 3. Validate and close

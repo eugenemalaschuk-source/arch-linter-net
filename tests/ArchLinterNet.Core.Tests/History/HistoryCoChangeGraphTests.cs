@@ -244,6 +244,48 @@ public sealed class HistoryCoChangeGraphTests
     }
 
     [Test]
+    public void ClustersRemainCohortLocalForMixedCategoriesAndBoundaryThresholds()
+    {
+        var configuration = new HistoryAnalysisConfiguration
+        {
+            Paths = new HistoryPathConfiguration
+            {
+                Production = ["src/**"],
+                Tests = ["tests/**"],
+            },
+            Weights = new HistoryAnalysisWeightProfiles
+            {
+                CoChange = new HistoryCoChangeWeightProfile { Commit = 1m, Task = 0m },
+            },
+            Thresholds = new HistoryAnalysisThresholds { CoChangeSignificance = 1m },
+        };
+        (IReadOnlyList<LogicalFile> files, IReadOnlyList<CommitEvidence> commits) = SyntheticEvidence(
+            ("src/A.cs", "src/B.cs", 1),
+            ("src/A.cs", "tests/T.cs", 1),
+            ("tests/T.cs", "tests/U.cs", 1));
+
+        CoChangeGraph forward = new CoChangeGraphBuilder(configuration).Build(files, commits, []);
+        CoChangeGraph reverse = new CoChangeGraphBuilder(configuration).Build(
+            files.Reverse().ToArray(),
+            commits.Reverse().ToArray(),
+            []);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(forward.Clusters, Has.Count.EqualTo(3));
+            Assert.That(forward.Clusters.Select(static cluster => cluster.Cohort), Is.EqualTo(new[]
+            {
+                CoChangeCohort.Of(HistoryPathCategory.Production, HistoryPathCategory.Production),
+                CoChangeCohort.Of(HistoryPathCategory.Production, HistoryPathCategory.Tests),
+                CoChangeCohort.Of(HistoryPathCategory.Tests, HistoryPathCategory.Tests),
+            }));
+            Assert.That(forward.Clusters.All(static cluster =>
+                cluster.Members.Count == 2 && cluster.Edges.Count == 1 && cluster.Maximum == 1m && cluster.Aggregate == 1m), Is.True);
+            Assert.That(reverse.Clusters.Select(DescribeCluster), Is.EqualTo(forward.Clusters.Select(DescribeCluster)));
+        });
+    }
+
+    [Test]
     public void JsonExposesGraphWeightsCountsComponentsCohortsAndProvenanceLinks()
     {
         using GitTestRepository repository = GitTestRepository.Create();
@@ -339,5 +381,6 @@ public sealed class HistoryCoChangeGraphTests
     private static string DescribeRankedEdge(CoChangePair pair) => $"{DescribeEdge(pair)}:{pair.CohortRank}";
 
     private static string DescribeCluster(CoChangeCluster cluster)
-        => $"{string.Join(',', cluster.Members.Select(static member => member.CanonicalPath))}:{cluster.Maximum:F9}:{cluster.Aggregate:F9}";
+        => $"{cluster.Cohort.First}:{cluster.Cohort.Second}:{string.Join(',', cluster.Members.Select(static member => member.CanonicalPath))}:" +
+            $"{string.Join(',', cluster.Edges.Select(DescribePair))}:{cluster.Maximum:F9}:{cluster.Aggregate:F9}";
 }
