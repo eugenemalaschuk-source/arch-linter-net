@@ -59,16 +59,31 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         {
             CoChangeFixture fixture = CreateFixture(input);
             BenchmarkWorkObserver observer = new();
-            CoChangeGraph graph = new CoChangeGraphBuilder(CreateConfiguration(0m), observer)
+            const decimal Threshold = 0m;
+            CoChangeGraph graph = new CoChangeGraphBuilder(CreateConfiguration(Threshold), observer)
                 .Build(fixture.Files, fixture.Commits, []);
             CoChangeFixture reversedFixture = new(fixture.Files.Reverse().ToArray(), fixture.Commits.Reverse().ToArray());
             CoChangeGraph reversed = Build(reversedFixture, withObserver: false);
+            CoChangePair[] qualifyingBaseEdges = graph.BaseEdges
+                .Where(edge => edge.CombinedCoChange >= Threshold)
+                .ToArray();
+            CoChangePair[] assignedEdges = graph.Clusters
+                .SelectMany(static cluster => cluster.Edges)
+                .ToArray();
 
             Assert.Multiple(() =>
             {
                 Assert.That(observer.CoChangeClusterEdgeVisits, Is.EqualTo(input.Dimensions["edge_count"]), input.WorkloadId);
                 Assert.That(graph.Clusters, Has.Count.EqualTo(input.Dimensions["component_count"]), input.WorkloadId);
                 Assert.That(graph.Clusters.Sum(static cluster => cluster.Edges.Count), Is.EqualTo(input.Dimensions["edge_count"]), input.WorkloadId);
+                Assert.That(assignedEdges, Is.EquivalentTo(qualifyingBaseEdges), input.WorkloadId);
+                Assert.That(
+                    graph.Clusters.All(static cluster => cluster.Edges.All(edge =>
+                        cluster.Members.Contains(edge.First)
+                        && cluster.Members.Contains(edge.Second)
+                        && edge.Cohort == cluster.Cohort)),
+                    Is.True,
+                    $"{input.WorkloadId}: every assigned edge must connect members of its cluster cohort.");
                 Assert.That(ClusterIdentity(reversed), Is.EqualTo(ClusterIdentity(graph)), input.WorkloadId);
                 if (input.Family == "co_change_disconnected_components")
                 {
