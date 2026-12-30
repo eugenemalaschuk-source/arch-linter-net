@@ -9,6 +9,7 @@ using ArchLinterNet.Core.History.Evidence;
 using ArchLinterNet.Core.History.Git;
 using ArchLinterNet.Core.History.Reporting;
 using ArchLinterNet.Core.History.Tasks;
+using ArchLinterNet.Core.Resolution;
 using NUnit.Framework;
 
 namespace ArchLinterNet.Core.Tests.History;
@@ -116,6 +117,147 @@ public sealed class HistoryBottleneckScorerTests
         {
             Assert.That(pair.DaysBetween, Is.EqualTo(new BigInteger(2)));
             Assert.That(pair.TemporalProximity, Is.EqualTo(0.333333333m));
+        });
+    }
+
+    [TestCase(100)]
+    [TestCase(500)]
+    [TestCase(1000)]
+    public void IndexedTaskPairEvidence_ScalesWithSparsePostingsAndRequiredEvidence(int taskCount)
+    {
+        CommitEvidence[] fileCommits = Enumerable.Range(1, taskCount)
+            .Select(task => Commit(
+                Id(task),
+                task.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "+0000",
+                new TaskKey("issue", new BigInteger(task)),
+                $"#{task}"))
+            .ToArray();
+
+        HistoryBottleneckScorer.TaskPairEvidenceBuild evidence =
+            HistoryBottleneckScorer.BuildTaskPairEvidence(fileCommits, captureWork: true);
+        HistoryBottleneckScorer.TaskPairEvidenceWork work = evidence.Work
+            ?? throw new AssertionException("The focused work-count request did not return counters.");
+        long candidatePairCount = (long)taskCount * (taskCount - 1) / 2;
+        long legacyFullHistoryEntries = checked(2L * taskCount * candidatePairCount);
+        TestContext.Out.WriteLine(
+            $"task_occurrence_work sparse T={taskCount}; indexed={work.IndexedTaskOccurrences}; " +
+            $"pair_entries={work.PairOccurrenceEntriesExamined}; ids={work.ExclusiveCommitIdRecords}; " +
+            $"provenance={work.ProvenanceRecords}; legacy_full_scan_entries={legacyFullHistoryEntries}");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(evidence.TaskKeys, Has.Length.EqualTo(taskCount));
+            Assert.That(evidence.Pairs, Has.Count.EqualTo(candidatePairCount));
+            Assert.That(work.IndexedTaskOccurrences, Is.EqualTo(taskCount));
+            Assert.That(work.PairOccurrenceEntriesExamined, Is.EqualTo((long)taskCount * (taskCount - 1)));
+            Assert.That(work.ExclusiveCommitIdRecords, Is.EqualTo((long)taskCount * (taskCount - 1)));
+            Assert.That(work.ProvenanceRecords, Is.EqualTo((long)taskCount * (taskCount - 1)));
+            Assert.That(legacyFullHistoryEntries / work.PairOccurrenceEntriesExamined, Is.EqualTo(taskCount));
+        });
+    }
+
+    [Test]
+    public void IndexedTaskPairEvidence_ExcludesDenseCoLabelledCommits()
+    {
+        TaskKey[] keys = Enumerable.Range(1, 6)
+            .Select(static task => new TaskKey("issue", new BigInteger(task)))
+            .ToArray();
+        object[] taskParts = keys.SelectMany(static key => new object[] { key, $"#{key.Id}" }).ToArray();
+        CommitEvidence[] fileCommits = Enumerable.Range(1, 8)
+            .Select(commit => Commit(Id(commit), commit.ToString(), "+0000", taskParts))
+            .ToArray();
+
+        HistoryBottleneckScorer.TaskPairEvidenceBuild evidence =
+            HistoryBottleneckScorer.BuildTaskPairEvidence(fileCommits, captureWork: true);
+        HistoryBottleneckScorer.TaskPairEvidenceWork work = evidence.Work
+            ?? throw new AssertionException("The focused work-count request did not return counters.");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(work.IndexedTaskOccurrences, Is.EqualTo(48));
+            Assert.That(work.PairOccurrenceEntriesExamined, Is.EqualTo(240));
+            Assert.That(evidence.Pairs, Is.Empty);
+            Assert.That(work.ExclusiveCommitIdRecords, Is.Zero);
+            Assert.That(work.ProvenanceRecords, Is.Zero);
+        });
+    }
+
+    [Test]
+    public void IndexedTaskPairEvidence_MatchesCatalogOccurrenceWorkForOverlapShapes()
+    {
+        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
+        BenchmarkHistoryWorkloadInput[] inputs = HistoryBottleneckScorerBenchmarkHarness
+            .ReadTaskOccurrenceWorkloads(repositoryRoot)
+            .Where(static input => input.Family == "task_commit_occurrences_overlapping")
+            .ToArray();
+
+        Assert.That(inputs, Has.Length.EqualTo(3));
+        foreach (BenchmarkHistoryWorkloadInput input in inputs)
+        {
+            HistoryBottleneckScorerBenchmarkHarness.ScorerFixture fixture =
+                HistoryBottleneckScorerBenchmarkHarness.CreateFixture(input);
+            HistoryBottleneckScorer.TaskPairEvidenceBuild evidence =
+                HistoryBottleneckScorer.BuildTaskPairEvidence(fixture.Commits, captureWork: true);
+            HistoryBottleneckScorer.TaskPairEvidenceWork work = evidence.Work
+                ?? throw new AssertionException("The focused work-count request did not return counters.");
+            long postingLengthUpperBound = checked(2L * (fixture.TaskKeys.Count - 1) * fixture.TaskKeyCommitOccurrences);
+            TestContext.Out.WriteLine(
+                $"task_occurrence_work workload={input.WorkloadId}; indexed={work.IndexedTaskOccurrences}; " +
+                $"pair_entries={work.PairOccurrenceEntriesExamined}; ids={work.ExclusiveCommitIdRecords}; " +
+                $"provenance={work.ProvenanceRecords}; posting_upper_bound={postingLengthUpperBound}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(evidence.TaskKeys, Is.EqualTo(fixture.TaskKeys), input.WorkloadId);
+                Assert.That(work.IndexedTaskOccurrences, Is.EqualTo(fixture.TaskKeyCommitOccurrences), input.WorkloadId);
+                Assert.That(work.PairOccurrenceEntriesExamined, Is.LessThanOrEqualTo(postingLengthUpperBound), input.WorkloadId);
+                Assert.That(work.ExclusiveCommitIdRecords, Is.EqualTo(evidence.Pairs.Sum(static pair =>
+                    pair.FirstExclusiveCommitIds.Count + pair.SecondExclusiveCommitIds.Count)), input.WorkloadId);
+                Assert.That(work.ProvenanceRecords, Is.EqualTo(evidence.Pairs.Sum(static pair =>
+                    pair.FirstProvenance.Count + pair.SecondProvenance.Count)), input.WorkloadId);
+            });
+        }
+    }
+
+    [Test]
+    public void IndexedPairEvidence_MatchesLegacyFiltersForShuffledAliasesAndSharedCommits()
+    {
+        TaskKey one = new("issue", BigInteger.One);
+        TaskKey two = new("issue", new BigInteger(2));
+        TaskKey three = new("issue", new BigInteger(3));
+        string baseEpoch = "1000000000000000000000000000000";
+        CommitEvidence[] inputCommits =
+        [
+            Commit(Id(4), (BigInteger.Parse(baseEpoch) + 300_000).ToString(), "+0000", two, "#2", three, "#003"),
+            Commit(Id(2), (BigInteger.Parse(baseEpoch) + 86_400).ToString(), "+0000", two, "#0002"),
+            Commit(Id(5), (BigInteger.Parse(baseEpoch) + 100).ToString(), "+0000", three, "#3"),
+            Commit(Id(3), (BigInteger.Parse(baseEpoch) + 172_800).ToString(), "+0000", one, "#1", two, "#2"),
+            Commit(Id(1), baseEpoch, "+0000", one, "#001", one, "#1"),
+        ];
+        CommitEvidence[] canonicalFileCommits = inputCommits
+            .OrderBy(static evidence => evidence, Comparer<CommitEvidence>.Create(CommitEvidence.CompareCanonical))
+            .ToArray();
+        TaskKey[] taskKeys = inputCommits.SelectMany(static evidence => evidence.TaskKeys).Distinct().Order().ToArray();
+        string[] legacyPairs = LegacyPairSnapshots(taskKeys, canonicalFileCommits).ToArray();
+
+        HistoryBottleneckScorer.TaskPairEvidenceBuild indexed =
+            HistoryBottleneckScorer.BuildTaskPairEvidence(canonicalFileCommits, captureWork: true);
+        string[] indexedPairs = indexed.Pairs.Select(DescribePair).ToArray();
+        string[] shuffledEvents = [Id(3), Id(1), Id(5), Id(4), Id(2)];
+        LogicalFile file = new("X.cs", [], shuffledEvents.Select(Event).ToArray());
+        HistoryBottleneckAnalysis analysis = Score([file], inputCommits.Reverse().ToArray());
+        HistoryBottleneckFinding finding = analysis.GetFindings().Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(indexed.TaskKeys, Is.EqualTo(taskKeys));
+            Assert.That(indexedPairs, Is.EqualTo(legacyPairs));
+            Assert.That(finding.RawEvidence.IndependentTaskPairs.Select(DescribePair), Is.EqualTo(legacyPairs));
+            Assert.That(finding.RawEvidence.IndependentTaskSpread, Is.EqualTo(3));
+            Assert.That(finding.RawEvidence.IndependentTemporalProximity, Is.EqualTo(1.000000000m));
+            Assert.That(finding.Score, Is.EqualTo(0.700000000m));
+            Assert.That(finding.RawEvidence.IndependentTaskPairs[0].FirstProvenance, Has.Count.EqualTo(2));
         });
     }
 
@@ -234,5 +376,96 @@ public sealed class HistoryBottleneckScorerTests
     }
 
     private static string DescribeFinding(HistoryBottleneckFinding finding)
-        => $"{finding.CanonicalPath}:{finding.Components.Degree:F9}:{finding.Components.Centrality:F9}:{finding.Score:F9}";
+    {
+        return $"{finding.CanonicalPath}:{finding.Components.Degree:F9}:{finding.Components.Centrality:F9}:{finding.Score:F9}";
+    }
+
+    private static IEnumerable<string> LegacyPairSnapshots(
+        TaskKey[] taskKeys,
+        IReadOnlyList<CommitEvidence> fileCommits)
+    {
+        for (int first = 0; first < taskKeys.Length; first++)
+        {
+            for (int second = first + 1; second < taskKeys.Length; second++)
+            {
+                TaskKey firstKey = taskKeys[first];
+                TaskKey secondKey = taskKeys[second];
+                CommitEvidence[] firstExclusive = fileCommits
+                    .Where(commit => commit.TaskKeys.Contains(firstKey) && !commit.TaskKeys.Contains(secondKey))
+                    .ToArray();
+                CommitEvidence[] secondExclusive = fileCommits
+                    .Where(commit => commit.TaskKeys.Contains(secondKey) && !commit.TaskKeys.Contains(firstKey))
+                    .ToArray();
+                if (firstExclusive.Length > 0 && secondExclusive.Length > 0)
+                    yield return DescribeLegacyPair(firstKey, secondKey, firstExclusive, secondExclusive);
+            }
+        }
+    }
+
+    private static string DescribeLegacyPair(
+        TaskKey first,
+        TaskKey second,
+        IReadOnlyList<CommitEvidence> firstExclusive,
+        IReadOnlyList<CommitEvidence> secondExclusive)
+    {
+        BigInteger firstStart = firstExclusive.Min(static evidence => evidence.Commit.CommitterEpochSecond);
+        BigInteger firstEnd = firstExclusive.Max(static evidence => evidence.Commit.CommitterEpochSecond);
+        BigInteger secondStart = secondExclusive.Min(static evidence => evidence.Commit.CommitterEpochSecond);
+        BigInteger secondEnd = secondExclusive.Max(static evidence => evidence.Commit.CommitterEpochSecond);
+        (BigInteger Start, BigInteger End) earlier = (firstStart, firstEnd);
+        (BigInteger Start, BigInteger End) later = (secondStart, secondEnd);
+        if (CompareIntervals(earlier, later) > 0)
+            (earlier, later) = (later, earlier);
+
+        BigInteger gap = later.Start - earlier.End;
+        BigInteger days = gap <= BigInteger.Zero ? BigInteger.Zero : (gap + 86_399) / 86_400;
+        decimal temporal = QuantizedRatio(BigInteger.One, BigInteger.One + days);
+        string firstIds = string.Join(",", firstExclusive.Select(static evidence => evidence.Commit.Id.Hex));
+        string secondIds = string.Join(",", secondExclusive.Select(static evidence => evidence.Commit.Id.Hex));
+        string firstProvenance = string.Join(";", firstExclusive.SelectMany(evidence => evidence.TaskKeyMatches
+            .Where(match => match.Key.Equals(first))
+            .Select(match => DescribeProvenance(evidence.Commit.Id.Hex, match))));
+        string secondProvenance = string.Join(";", secondExclusive.SelectMany(evidence => evidence.TaskKeyMatches
+            .Where(match => match.Key.Equals(second))
+            .Select(match => DescribeProvenance(evidence.Commit.Id.Hex, match))));
+        return string.Join("|", first, second, firstIds, secondIds, firstProvenance, secondProvenance,
+            firstStart, firstEnd, secondStart, secondEnd, gap, days, temporal.ToString("F9", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static string DescribePair(BottleneckTaskPair pair)
+    {
+        return string.Join("|", pair.First, pair.Second,
+            string.Join(",", pair.FirstExclusiveCommitIds),
+            string.Join(",", pair.SecondExclusiveCommitIds),
+            string.Join(";", pair.FirstProvenance.Select(record => DescribeProvenance(record.CommitId, record.Match))),
+            string.Join(";", pair.SecondProvenance.Select(record => DescribeProvenance(record.CommitId, record.Match))),
+            pair.FirstInterval.StartEpochSecond,
+            pair.FirstInterval.EndEpochSecond,
+            pair.SecondInterval.StartEpochSecond,
+            pair.SecondInterval.EndEpochSecond,
+            pair.GapSeconds,
+            pair.DaysBetween,
+            pair.TemporalProximity.ToString("F9", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static string DescribeProvenance(string commitId, TaskKeyMatch match)
+    {
+        return $"{commitId}:{match.ExtractorId}:{match.Key}:{match.SpanStart}:{match.SpanEnd}:{match.MatchedText}";
+    }
+
+    private static int CompareIntervals((BigInteger Start, BigInteger End) left, (BigInteger Start, BigInteger End) right)
+    {
+        int byStart = left.Start.CompareTo(right.Start);
+        return byStart != 0 ? byStart : left.End.CompareTo(right.End);
+    }
+
+    private static decimal QuantizedRatio(BigInteger value, BigInteger maximum)
+    {
+        const decimal Scale = 1_000_000_000m;
+        var quotient = BigInteger.DivRem(value * 1_000_000_000, maximum, out BigInteger remainder);
+        int comparison = (remainder * 2).CompareTo(maximum);
+        if (comparison > 0 || (comparison == 0 && !quotient.IsEven))
+            quotient++;
+        return (decimal)quotient / Scale;
+    }
 }

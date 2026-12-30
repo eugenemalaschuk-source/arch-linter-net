@@ -1,0 +1,393 @@
+{
+  "schemaVersion": "issue-1139-bottleneck-scorer-evidence/v1",
+  "captureStage": "after",
+  "capturedAtUtc": "2026-12-30T11:02:59.6898051+00:00",
+  "sourceRevision": "62a397bc31e0147eba426141539317e0857f2ee2",
+  "sourceRevisionWasOverridden": false,
+  "checkoutWasDirty": false,
+  "scorerSourceSha256": "71220a03b936dbb77cf9bf561b4316dc1383620341bcf912ad7580366b55a5b7",
+  "runtime": ".NET 10.0.16",
+  "os": "Microsoft Windows 10.0.26300",
+  "architecture": "X64",
+  "processorCount": 16,
+  "serverGc": false,
+  "buildConfiguration": "Release",
+  "measurementBoundary": "HistoryBottleneckScorer.Score over prebuilt canonical CommitEvidence and CoChangeGraph",
+  "endToEndPhaseShare": {
+    "status": "measured",
+    "measurementBoundary": "HistoryIngestionService.Ingest wall time and its scoring phase over a real temporary Git history; direct HistoryBottleneckScorer.Score is timed separately on the resulting canonical input after the prior ingestion result is collected outside the scorer timer. Git fixture construction, CLI process startup, report serialization, and publication are outside the timed ingestion boundary.",
+    "workloadId": "synthetic-history-task-sparse-large",
+    "fileCommitCount": 1000,
+    "taskKeyCount": 1000,
+    "independentTaskPairCount": 499500,
+    "medianFullIngestionMilliseconds": 1651.1412,
+    "medianScoringPhaseMilliseconds": 1528.221,
+    "medianTargetScorerMilliseconds": 1449.0105,
+    "targetScorerShareOfScoringPhase": 0.9481681641595031085163729591,
+    "targetScorerShareOfCoreIngestion": 0.877581214738024827919017465,
+    "maximumCoreIngestionSpeedupIfScorerTimeWereZero": 8.168680957420124701492648073,
+    "cliStartupAndReportSerialization": "not measured; the Core ingestion bound is an upper bound for complete CLI speedup because process startup and report publication add time outside this measured boundary.",
+    "samples": [
+      {
+        "FullIngestionMilliseconds": 1651.1412,
+        "ScoringPhaseMilliseconds": 1528.221,
+        "TargetScorerMilliseconds": 1600.68,
+        "IndependentTaskPairCount": 499500,
+        "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
+      },
+      {
+        "FullIngestionMilliseconds": 1879.3223,
+        "ScoringPhaseMilliseconds": 1712.546,
+        "TargetScorerMilliseconds": 1449.0105,
+        "IndependentTaskPairCount": 499500,
+        "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
+      },
+      {
+        "FullIngestionMilliseconds": 1264.8665,
+        "ScoringPhaseMilliseconds": 1152.149,
+        "TargetScorerMilliseconds": 1092.649,
+        "IndependentTaskPairCount": 499500,
+        "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
+      }
+    ]
+  },
+  "preImplementationEffectContract": {
+    "expectedLocalWork": "For sparse T=C with one task occurrence per commit, replace 2*C*choose(T,2) full-history commit-entry scans with U indexed occurrences, exactly 2*choose(T,2) pair-list operand visits, and required exclusive ID/provenance materialization. Across arbitrary shapes, pair-list operand visits are bounded by 2*(T-1)*U.",
+    "successCriterion": "At T=1000, require exactly 999000 posting-entry visits and at least 2x lower median scorer time with identical pair-evidence SHA-256; at T=100 and all overlap shapes, no repeatable median slowdown above 10% or allocation increase above 25%.",
+    "killCriterion": "Reject on any canonical evidence mismatch, pair-list operand visits above 2*(T-1)*U (with exact 2*choose(T,2) visits required for the sparse shape), less than 2x median scorer improvement at T=1000, or repeatable small/overlap resource regression beyond the thresholds above.",
+    "endToEndSpeedupBound": "Use the measured scorer share of the full Core ingestion call for an Amdahl upper bound; the bound is explicitly limited because CLI startup and report publication are outside the measured boundary."
+  },
+  "peakProcessMemory": {
+    "status": "not_measured",
+    "reason": "The harness records approximate retained managed-heap delta, not process peak working set."
+  },
+  "workloads": [
+    {
+      "WorkloadId": "synthetic-history-task-overlap-large",
+      "Family": "task_commit_occurrences_overlapping",
+      "CatalogInputSha256": "47cf4b443d27255f19d5ea4f6f499c6e53260b78e23e641e3df7a0855880cc14",
+      "Dimensions": {
+        "commit_count": 200,
+        "occurrence_count": 1000,
+        "pair_count": 124750,
+        "task_count": 500
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 200,
+      "TaskKeyCount": 500,
+      "TaskKeyCommitOccurrenceCount": 1000,
+      "CandidateTaskPairCount": 124750,
+      "BaselineFullHistoryCommitEntriesPerRun": 49900000,
+      "IndexedPairListEntriesByPostingLengthModel": 499000,
+      "IndexedTaskOccurrences": 1000,
+      "PairOccurrenceEntriesExamined": 501964,
+      "ExclusiveCommitIdRecords": 494894,
+      "ProvenanceRecords": 494894,
+      "CanonicalEvidenceSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 493.1175,
+          "AllocatedBytes": 317993184,
+          "ApproximateLiveHeapDeltaBytes": 68556672,
+          "IndependentTaskPairCount": 124350,
+          "ExclusiveCommitIdCount": 494894,
+          "ProvenanceRecordCount": 494894,
+          "PairEvidenceProjectionBytes": 139266190,
+          "PairEvidenceProjectionSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8"
+        },
+        {
+          "ScorerMilliseconds": 495.0006,
+          "AllocatedBytes": 317993184,
+          "ApproximateLiveHeapDeltaBytes": 68556416,
+          "IndependentTaskPairCount": 124350,
+          "ExclusiveCommitIdCount": 494894,
+          "ProvenanceRecordCount": 494894,
+          "PairEvidenceProjectionBytes": 139266190,
+          "PairEvidenceProjectionSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8"
+        },
+        {
+          "ScorerMilliseconds": 473.2278,
+          "AllocatedBytes": 317993184,
+          "ApproximateLiveHeapDeltaBytes": 68556416,
+          "IndependentTaskPairCount": 124350,
+          "ExclusiveCommitIdCount": 494894,
+          "ProvenanceRecordCount": 494894,
+          "PairEvidenceProjectionBytes": 139266190,
+          "PairEvidenceProjectionSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8"
+        }
+      ]
+    },
+    {
+      "WorkloadId": "synthetic-history-task-overlap-medium",
+      "Family": "task_commit_occurrences_overlapping",
+      "CatalogInputSha256": "8745ab345c2b18d0dddeb493d089d1690095c65ab378846f1257c79f422ad638",
+      "Dimensions": {
+        "commit_count": 100,
+        "occurrence_count": 500,
+        "pair_count": 31125,
+        "task_count": 250
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 100,
+      "TaskKeyCount": 250,
+      "TaskKeyCommitOccurrenceCount": 500,
+      "CandidateTaskPairCount": 31125,
+      "BaselineFullHistoryCommitEntriesPerRun": 6225000,
+      "IndexedPairListEntriesByPostingLengthModel": 124500,
+      "IndexedTaskOccurrences": 500,
+      "PairOccurrenceEntriesExamined": 125964,
+      "ExclusiveCommitIdRecords": 122494,
+      "ProvenanceRecords": 122494,
+      "CanonicalEvidenceSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 111.3816,
+          "AllocatedBytes": 78982352,
+          "ApproximateLiveHeapDeltaBytes": 17018632,
+          "IndependentTaskPairCount": 30925,
+          "ExclusiveCommitIdCount": 122494,
+          "ProvenanceRecordCount": 122494,
+          "PairEvidenceProjectionBytes": 34404570,
+          "PairEvidenceProjectionSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309"
+        },
+        {
+          "ScorerMilliseconds": 102.959,
+          "AllocatedBytes": 78982352,
+          "ApproximateLiveHeapDeltaBytes": 17018400,
+          "IndependentTaskPairCount": 30925,
+          "ExclusiveCommitIdCount": 122494,
+          "ProvenanceRecordCount": 122494,
+          "PairEvidenceProjectionBytes": 34404570,
+          "PairEvidenceProjectionSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309"
+        },
+        {
+          "ScorerMilliseconds": 116.1347,
+          "AllocatedBytes": 78982352,
+          "ApproximateLiveHeapDeltaBytes": 17018400,
+          "IndependentTaskPairCount": 30925,
+          "ExclusiveCommitIdCount": 122494,
+          "ProvenanceRecordCount": 122494,
+          "PairEvidenceProjectionBytes": 34404570,
+          "PairEvidenceProjectionSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309"
+        }
+      ]
+    },
+    {
+      "WorkloadId": "synthetic-history-task-overlap-small",
+      "Family": "task_commit_occurrences_overlapping",
+      "CatalogInputSha256": "1bfd1bfbecef67e8c205d2e5968954f531a7961b94a89ed15790c0f1fe948105",
+      "Dimensions": {
+        "commit_count": 50,
+        "occurrence_count": 200,
+        "pair_count": 4950,
+        "task_count": 100
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 50,
+      "TaskKeyCount": 100,
+      "TaskKeyCommitOccurrenceCount": 200,
+      "CandidateTaskPairCount": 4950,
+      "BaselineFullHistoryCommitEntriesPerRun": 495000,
+      "IndexedPairListEntriesByPostingLengthModel": 19800,
+      "IndexedTaskOccurrences": 200,
+      "PairOccurrenceEntriesExamined": 20184,
+      "ExclusiveCommitIdRecords": 19200,
+      "ProvenanceRecords": 19200,
+      "CanonicalEvidenceSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 13.7664,
+          "AllocatedBytes": 12539288,
+          "ApproximateLiveHeapDeltaBytes": 2695480,
+          "IndependentTaskPairCount": 4900,
+          "ExclusiveCommitIdCount": 19200,
+          "ProvenanceRecordCount": 19200,
+          "PairEvidenceProjectionBytes": 5388914,
+          "PairEvidenceProjectionSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3"
+        },
+        {
+          "ScorerMilliseconds": 12.6948,
+          "AllocatedBytes": 12539288,
+          "ApproximateLiveHeapDeltaBytes": 2695248,
+          "IndependentTaskPairCount": 4900,
+          "ExclusiveCommitIdCount": 19200,
+          "ProvenanceRecordCount": 19200,
+          "PairEvidenceProjectionBytes": 5388914,
+          "PairEvidenceProjectionSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3"
+        },
+        {
+          "ScorerMilliseconds": 12.5256,
+          "AllocatedBytes": 12539288,
+          "ApproximateLiveHeapDeltaBytes": 2695248,
+          "IndependentTaskPairCount": 4900,
+          "ExclusiveCommitIdCount": 19200,
+          "ProvenanceRecordCount": 19200,
+          "PairEvidenceProjectionBytes": 5388914,
+          "PairEvidenceProjectionSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3"
+        }
+      ]
+    },
+    {
+      "WorkloadId": "synthetic-history-task-sparse-large",
+      "Family": "task_commit_occurrences_sparse",
+      "CatalogInputSha256": "d083d23305d7b3c6ba775dadb392dacf8ed190789018dcb12ca720f25acff7df",
+      "Dimensions": {
+        "commit_count": 1000,
+        "occurrence_count": 1000,
+        "task_count": 1000
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 1000,
+      "TaskKeyCount": 1000,
+      "TaskKeyCommitOccurrenceCount": 1000,
+      "CandidateTaskPairCount": 499500,
+      "BaselineFullHistoryCommitEntriesPerRun": 999000000,
+      "IndexedPairListEntriesByPostingLengthModel": 999000,
+      "IndexedTaskOccurrences": 1000,
+      "PairOccurrenceEntriesExamined": 999000,
+      "ExclusiveCommitIdRecords": 999000,
+      "ProvenanceRecords": 999000,
+      "CanonicalEvidenceSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 1518.1957,
+          "AllocatedBytes": 991963232,
+          "ApproximateLiveHeapDeltaBytes": 227967936,
+          "IndependentTaskPairCount": 499500,
+          "ExclusiveCommitIdCount": 999000,
+          "ProvenanceRecordCount": 999000,
+          "PairEvidenceProjectionBytes": 366608068,
+          "PairEvidenceProjectionSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563"
+        },
+        {
+          "ScorerMilliseconds": 1431.9184,
+          "AllocatedBytes": 991963192,
+          "ApproximateLiveHeapDeltaBytes": 227968760,
+          "IndependentTaskPairCount": 499500,
+          "ExclusiveCommitIdCount": 999000,
+          "ProvenanceRecordCount": 999000,
+          "PairEvidenceProjectionBytes": 366608068,
+          "PairEvidenceProjectionSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563"
+        },
+        {
+          "ScorerMilliseconds": 1479.365,
+          "AllocatedBytes": 991963192,
+          "ApproximateLiveHeapDeltaBytes": 227968784,
+          "IndependentTaskPairCount": 499500,
+          "ExclusiveCommitIdCount": 999000,
+          "ProvenanceRecordCount": 999000,
+          "PairEvidenceProjectionBytes": 366608068,
+          "PairEvidenceProjectionSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563"
+        }
+      ]
+    },
+    {
+      "WorkloadId": "synthetic-history-task-sparse-medium",
+      "Family": "task_commit_occurrences_sparse",
+      "CatalogInputSha256": "b310b1c2998554004463b79b5e005eda8c8e1641237e56913bae028e68d09a46",
+      "Dimensions": {
+        "commit_count": 500,
+        "occurrence_count": 500,
+        "task_count": 500
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 500,
+      "TaskKeyCount": 500,
+      "TaskKeyCommitOccurrenceCount": 500,
+      "CandidateTaskPairCount": 124750,
+      "BaselineFullHistoryCommitEntriesPerRun": 124750000,
+      "IndexedPairListEntriesByPostingLengthModel": 249500,
+      "IndexedTaskOccurrences": 500,
+      "PairOccurrenceEntriesExamined": 249500,
+      "ExclusiveCommitIdRecords": 249500,
+      "ProvenanceRecords": 249500,
+      "CanonicalEvidenceSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 263.7942,
+          "AllocatedBytes": 247876808,
+          "ApproximateLiveHeapDeltaBytes": 56932336,
+          "IndependentTaskPairCount": 124750,
+          "ExclusiveCommitIdCount": 249500,
+          "ProvenanceRecordCount": 249500,
+          "PairEvidenceProjectionBytes": 91430819,
+          "PairEvidenceProjectionSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879"
+        },
+        {
+          "ScorerMilliseconds": 246.7194,
+          "AllocatedBytes": 247876808,
+          "ApproximateLiveHeapDeltaBytes": 56932104,
+          "IndependentTaskPairCount": 124750,
+          "ExclusiveCommitIdCount": 249500,
+          "ProvenanceRecordCount": 249500,
+          "PairEvidenceProjectionBytes": 91430819,
+          "PairEvidenceProjectionSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879"
+        },
+        {
+          "ScorerMilliseconds": 295.2528,
+          "AllocatedBytes": 247876808,
+          "ApproximateLiveHeapDeltaBytes": 56932080,
+          "IndependentTaskPairCount": 124750,
+          "ExclusiveCommitIdCount": 249500,
+          "ProvenanceRecordCount": 249500,
+          "PairEvidenceProjectionBytes": 91430819,
+          "PairEvidenceProjectionSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879"
+        }
+      ]
+    },
+    {
+      "WorkloadId": "synthetic-history-task-sparse-small",
+      "Family": "task_commit_occurrences_sparse",
+      "CatalogInputSha256": "b4428122a2c51193ee6321b91d26043ba2fae4727daa560d195efc2e626d22c3",
+      "Dimensions": {
+        "commit_count": 100,
+        "occurrence_count": 100,
+        "task_count": 100
+      },
+      "ScoredShape": "all catalog commit rows are projected onto one src/shared.cs scored-file candidate",
+      "FileCommitCount": 100,
+      "TaskKeyCount": 100,
+      "TaskKeyCommitOccurrenceCount": 100,
+      "CandidateTaskPairCount": 4950,
+      "BaselineFullHistoryCommitEntriesPerRun": 990000,
+      "IndexedPairListEntriesByPostingLengthModel": 9900,
+      "IndexedTaskOccurrences": 100,
+      "PairOccurrenceEntriesExamined": 9900,
+      "ExclusiveCommitIdRecords": 9900,
+      "ProvenanceRecords": 9900,
+      "CanonicalEvidenceSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d",
+      "Samples": [
+        {
+          "ScorerMilliseconds": 13.2266,
+          "AllocatedBytes": 9931632,
+          "ApproximateLiveHeapDeltaBytes": 2278080,
+          "IndependentTaskPairCount": 4950,
+          "ExclusiveCommitIdCount": 9900,
+          "ProvenanceRecordCount": 9900,
+          "PairEvidenceProjectionBytes": 3590619,
+          "PairEvidenceProjectionSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d"
+        },
+        {
+          "ScorerMilliseconds": 18.7195,
+          "AllocatedBytes": 9931632,
+          "ApproximateLiveHeapDeltaBytes": 2277848,
+          "IndependentTaskPairCount": 4950,
+          "ExclusiveCommitIdCount": 9900,
+          "ProvenanceRecordCount": 9900,
+          "PairEvidenceProjectionBytes": 3590619,
+          "PairEvidenceProjectionSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d"
+        },
+        {
+          "ScorerMilliseconds": 12.1418,
+          "AllocatedBytes": 9931632,
+          "ApproximateLiveHeapDeltaBytes": 2277848,
+          "IndependentTaskPairCount": 4950,
+          "ExclusiveCommitIdCount": 9900,
+          "ProvenanceRecordCount": 9900,
+          "PairEvidenceProjectionBytes": 3590619,
+          "PairEvidenceProjectionSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d"
+        }
+      ]
+    }
+  ]
+}
