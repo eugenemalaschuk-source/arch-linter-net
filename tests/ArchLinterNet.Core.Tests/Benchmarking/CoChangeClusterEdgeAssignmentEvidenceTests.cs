@@ -64,6 +64,57 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
         }
     }
 
+    [Test]
+    public void SerializedEvidencePreservesEveryWorkloadAndSampleValue()
+    {
+        string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
+        Dictionary<string, BenchmarkHistoryWorkloadInput> catalogInputs = BenchmarkHistoryInputFactory
+            .ReadCatalog(repositoryRoot)
+            .Where(static input => input.OwnerIssue == "#1140")
+            .ToDictionary(static input => input.WorkloadId, StringComparer.Ordinal);
+        string evidenceDirectory = Path.Combine(
+            repositoryRoot,
+            "docs",
+            "internal",
+            "large-solution-benchmarking",
+            "evidence",
+            "issue-1140");
+
+        foreach ((string stage, string fileName) in new[]
+        {
+            ("before", "before.json"),
+            ("after", "after.json")
+        })
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, fileName)));
+            JsonElement evidence = document.RootElement;
+            Assert.That(evidence.GetProperty("captureStage").GetString(), Is.EqualTo(stage));
+
+            foreach (JsonElement workload in evidence.GetProperty("workloads").EnumerateArray())
+            {
+                string workloadId = workload.GetProperty("workloadId").GetString()!;
+                BenchmarkHistoryWorkloadInput input = catalogInputs[workloadId];
+                string family = input.Family;
+                int edgeCount = input.Dimensions["edge_count"];
+                int componentCount = input.Dimensions["component_count"];
+                long expectedVisits = stage == "before" && family == "co_change_disconnected_components"
+                    ? checked((long)edgeCount * componentCount)
+                    : edgeCount;
+
+                Assert.That(workload.GetProperty("family").GetString(), Is.EqualTo(family), workloadId);
+                Assert.That(workload.GetProperty("catalogInputSha256").GetString(), Is.EqualTo(input.InputSha256), workloadId);
+                Assert.That(workload.GetProperty("catalogExpectedShapeSha256").GetString(), Is.EqualTo(input.ExpectedOutputSha256), workloadId);
+                Assert.That(workload.GetProperty("edgeCount").GetInt32(), Is.EqualTo(edgeCount), workloadId);
+                Assert.That(workload.GetProperty("componentCount").GetInt32(), Is.EqualTo(componentCount), workloadId);
+                AssertDimensionsMatch(input.Dimensions, workload.GetProperty("dimensions"), workloadId);
+
+                string canonicalClusterSha256 = workload.GetProperty("canonicalClusterSha256").GetString()!;
+                Assert.That(canonicalClusterSha256, Has.Length.EqualTo(64), workloadId);
+                AssertWorkloadMeasurements(workload, expectedVisits, canonicalClusterSha256, workloadId);
+            }
+        }
+    }
+
     private static Dictionary<string, JsonElement> IndexWorkloads(JsonElement evidence)
     {
         return evidence.GetProperty("workloads")
@@ -114,5 +165,97 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
             workload.GetProperty("medianPairedObservedMinusUnobservedGraphBuildMilliseconds").GetDecimal(),
             Is.EqualTo(overheads[overheads.Length / 2]),
             workloadId);
+    }
+
+    private static void AssertWorkloadMeasurements(
+        JsonElement workload,
+        long expectedVisits,
+        string canonicalClusterSha256,
+        string workloadId)
+    {
+        Assert.That(workload.GetProperty("clusterEdgeVisitCount").GetInt64(), Is.EqualTo(expectedVisits), workloadId);
+        JsonElement[] samples = workload.GetProperty("samples").EnumerateArray().ToArray();
+        Assert.That(samples, Has.Length.EqualTo(SampleCount), workloadId);
+
+        decimal[] unobservedBuildMilliseconds = new decimal[SampleCount];
+        decimal[] observedBuildMilliseconds = new decimal[SampleCount];
+        decimal[] clusterBuildMilliseconds = new decimal[SampleCount];
+        decimal[] observerOverheads = new decimal[SampleCount];
+        for (int ordinal = 0; ordinal < samples.Length; ordinal++)
+        {
+            JsonElement sample = samples[ordinal];
+            decimal unobservedMilliseconds = sample.GetProperty("unobservedBuildMilliseconds").GetDecimal();
+            decimal observedMilliseconds = sample.GetProperty("observedBuildMilliseconds").GetDecimal();
+            decimal clusterMilliseconds = sample.GetProperty("clusterBuildMilliseconds").GetDecimal();
+            decimal observerOverhead = sample.GetProperty("pairedObservedMinusUnobservedGraphBuildMilliseconds").GetDecimal();
+
+            Assert.That(sample.GetProperty("sampleNumber").GetInt32(), Is.EqualTo(ordinal + 1), workloadId);
+            Assert.That(sample.GetProperty("observedRunFirst").GetBoolean(), Is.EqualTo(ordinal % 2 == 1), workloadId);
+            Assert.That(unobservedMilliseconds, Is.GreaterThanOrEqualTo(0m), workloadId);
+            Assert.That(sample.GetProperty("unobservedAllocatedBytes").GetInt64(), Is.GreaterThan(0), workloadId);
+            _ = sample.GetProperty("unobservedRetainedManagedHeapDeltaBytes").GetInt64();
+            Assert.That(observedMilliseconds, Is.GreaterThanOrEqualTo(0m), workloadId);
+            Assert.That(clusterMilliseconds, Is.GreaterThanOrEqualTo(0m), workloadId);
+            Assert.That(sample.GetProperty("coChangeClusterEdgeVisits").GetInt64(), Is.EqualTo(expectedVisits), workloadId);
+            Assert.That(sample.GetProperty("observedAllocatedBytes").GetInt64(), Is.GreaterThan(0), workloadId);
+            _ = sample.GetProperty("observedRetainedManagedHeapDeltaBytes").GetInt64();
+            Assert.That(observerOverhead, Is.EqualTo(observedMilliseconds - unobservedMilliseconds), workloadId);
+            Assert.That(sample.GetProperty("canonicalClusterSha256").GetString(), Is.EqualTo(canonicalClusterSha256), workloadId);
+
+            unobservedBuildMilliseconds[ordinal] = unobservedMilliseconds;
+            observedBuildMilliseconds[ordinal] = observedMilliseconds;
+            clusterBuildMilliseconds[ordinal] = clusterMilliseconds;
+            observerOverheads[ordinal] = observerOverhead;
+        }
+
+        decimal medianUnobservedBuild = Median(unobservedBuildMilliseconds);
+        decimal medianObservedBuild = Median(observedBuildMilliseconds);
+        decimal medianClusterBuild = Median(clusterBuildMilliseconds);
+        decimal medianObserverOverhead = Median(observerOverheads);
+        Assert.That(workload.GetProperty("medianUnobservedGraphBuildMilliseconds").GetDecimal(), Is.EqualTo(medianUnobservedBuild), workloadId);
+        Assert.That(workload.GetProperty("medianObservedGraphBuildMilliseconds").GetDecimal(), Is.EqualTo(medianObservedBuild), workloadId);
+        Assert.That(workload.GetProperty("medianClusterBuildMilliseconds").GetDecimal(), Is.EqualTo(medianClusterBuild), workloadId);
+        Assert.That(
+            workload.GetProperty("medianPairedObservedMinusUnobservedGraphBuildMilliseconds").GetDecimal(),
+            Is.EqualTo(medianObserverOverhead),
+            workloadId);
+
+        decimal phaseShare = medianObservedBuild == 0 ? 0 : medianClusterBuild / medianObservedBuild;
+        Assert.That(workload.GetProperty("targetPhaseShareOfGraphBuild").GetDecimal(), Is.EqualTo(phaseShare), workloadId);
+        JsonElement maximumSpeedup = workload.GetProperty("maximumGraphBuildSpeedupIfClusterPhaseWereZero");
+        if (phaseShare >= 1)
+        {
+            Assert.That(maximumSpeedup.ValueKind, Is.EqualTo(JsonValueKind.Null), workloadId);
+        }
+        else
+        {
+            Assert.That(maximumSpeedup.GetDecimal(), Is.EqualTo(1m / (1m - phaseShare)), workloadId);
+        }
+    }
+
+    private static decimal Median(IEnumerable<decimal> values)
+    {
+        decimal[] ordered = values.Order().ToArray();
+        return ordered[ordered.Length / 2];
+    }
+
+    private static void AssertDimensionsMatch(
+        IReadOnlyDictionary<string, int> expected,
+        JsonElement actual,
+        string workloadId)
+    {
+        JsonProperty[] actualDimensions = actual.EnumerateObject()
+            .OrderBy(static dimension => dimension.Name, StringComparer.Ordinal)
+            .ToArray();
+        KeyValuePair<string, int>[] expectedDimensions = expected
+            .OrderBy(static dimension => dimension.Key, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.That(actualDimensions.Select(static dimension => dimension.Name),
+            Is.EqualTo(expectedDimensions.Select(static dimension => dimension.Key)), workloadId);
+        foreach (KeyValuePair<string, int> dimension in expectedDimensions)
+        {
+            Assert.That(actual.GetProperty(dimension.Key).GetInt32(), Is.EqualTo(dimension.Value), workloadId);
+        }
     }
 }
