@@ -20,8 +20,8 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
             "large-solution-benchmarking",
             "evidence",
             "issue-1140");
-        using JsonDocument beforeDocument = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, "before.json")));
-        using JsonDocument afterDocument = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, "after.json")));
+        using var beforeDocument = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, "before.json")));
+        using var afterDocument = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, "after.json")));
         JsonElement before = beforeDocument.RootElement;
         JsonElement after = afterDocument.RootElement;
 
@@ -65,13 +65,15 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
     }
 
     private static Dictionary<string, JsonElement> IndexWorkloads(JsonElement evidence)
-        => evidence.GetProperty("workloads")
+    {
+        return evidence.GetProperty("workloads")
             .EnumerateArray()
             .ToDictionary(
                 static workload => workload.GetProperty("workloadId").GetString()
                     ?? throw new JsonException("Benchmark evidence workload is missing its ID."),
                 static workload => workload,
                 StringComparer.Ordinal);
+    }
 
     private static void AssertDimensionsMatch(JsonElement expected, JsonElement actual, string workloadId)
     {

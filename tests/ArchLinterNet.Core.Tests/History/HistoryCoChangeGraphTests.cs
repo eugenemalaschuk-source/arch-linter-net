@@ -273,14 +273,15 @@ public sealed class HistoryCoChangeGraphTests
         Assert.Multiple(() =>
         {
             Assert.That(forward.Clusters, Has.Count.EqualTo(3));
-            Assert.That(forward.Clusters.Select(static cluster => cluster.Cohort), Is.EqualTo(new[]
-            {
+            CoChangeCohort[] expectedCohorts =
+            [
                 CoChangeCohort.Of(HistoryPathCategory.Production, HistoryPathCategory.Production),
                 CoChangeCohort.Of(HistoryPathCategory.Production, HistoryPathCategory.Tests),
                 CoChangeCohort.Of(HistoryPathCategory.Tests, HistoryPathCategory.Tests),
-            }));
+            ];
+            Assert.That(forward.Clusters.Select(static cluster => cluster.Cohort), Is.EqualTo(expectedCohorts));
             Assert.That(forward.Clusters.All(static cluster =>
-                cluster.Members.Count == 2 && cluster.Edges.Count == 1 && cluster.Maximum == 1m && cluster.Aggregate == 1m), Is.True);
+                cluster is { Members.Count: 2, Edges.Count: 1, Maximum: 1m, Aggregate: 1m }), Is.True);
             Assert.That(reverse.Clusters.Select(DescribeCluster), Is.EqualTo(forward.Clusters.Select(DescribeCluster)));
         });
     }
@@ -381,6 +382,8 @@ public sealed class HistoryCoChangeGraphTests
     private static string DescribeRankedEdge(CoChangePair pair) => $"{DescribeEdge(pair)}:{pair.CohortRank}";
 
     private static string DescribeCluster(CoChangeCluster cluster)
-        => $"{cluster.Cohort.First}:{cluster.Cohort.Second}:{string.Join(',', cluster.Members.Select(static member => member.CanonicalPath))}:" +
+    {
+        return $"{cluster.Cohort.First}:{cluster.Cohort.Second}:{string.Join(',', cluster.Members.Select(static member => member.CanonicalPath))}:" +
             $"{string.Join(',', cluster.Edges.Select(DescribePair))}:{cluster.Maximum:F9}:{cluster.Aggregate:F9}";
+    }
 }
