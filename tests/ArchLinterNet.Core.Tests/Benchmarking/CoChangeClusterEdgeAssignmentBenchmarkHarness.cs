@@ -118,6 +118,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
             sourceRevision = ReadSourceRevision(repositoryRoot),
             trackedCheckoutDirty = IsTrackedCheckoutDirty(repositoryRoot),
             builderSourceSha256 = ReadBuilderSourceSha256(repositoryRoot),
+            captureHarnessSourceSha256 = ReadCaptureHarnessSourceSha256(repositoryRoot),
             runtime = RuntimeInformation.FrameworkDescription,
             os = RuntimeInformation.OSDescription,
             architecture = RuntimeInformation.ProcessArchitecture.ToString(),
@@ -339,8 +340,22 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
     private static string ReadBuilderSourceSha256(string repositoryRoot)
     {
         string path = Path.Combine(repositoryRoot, "src", "ArchLinterNet.Core", "History", "Evidence", "CoChangeGraphBuilder.cs");
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        return ReadSourceSha256(path);
     }
+
+    private static string ReadCaptureHarnessSourceSha256(string repositoryRoot)
+    {
+        string path = Path.Combine(
+            repositoryRoot,
+            "tests",
+            "ArchLinterNet.Core.Tests",
+            "Benchmarking",
+            "CoChangeClusterEdgeAssignmentBenchmarkHarness.cs");
+        return ReadSourceSha256(path);
+    }
+
+    private static string ReadSourceSha256(string path)
+        => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
 
     private static string RunGit(string repositoryRoot, params string[] arguments)
     {

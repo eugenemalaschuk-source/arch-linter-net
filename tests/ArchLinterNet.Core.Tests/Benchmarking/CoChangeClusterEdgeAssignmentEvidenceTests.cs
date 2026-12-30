@@ -33,6 +33,9 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
         Assert.That(before.GetProperty("runtime").GetString(), Is.EqualTo(after.GetProperty("runtime").GetString()));
         Assert.That(before.GetProperty("os").GetString(), Is.EqualTo(after.GetProperty("os").GetString()));
         Assert.That(before.GetProperty("architecture").GetString(), Is.EqualTo(after.GetProperty("architecture").GetString()));
+        Assert.That(
+            before.GetProperty("captureHarnessSourceSha256").GetString(),
+            Is.EqualTo(after.GetProperty("captureHarnessSourceSha256").GetString()));
 
         Dictionary<string, JsonElement> beforeWorkloads = IndexWorkloads(before);
         Dictionary<string, JsonElement> afterWorkloads = IndexWorkloads(after);
