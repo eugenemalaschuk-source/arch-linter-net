@@ -452,16 +452,25 @@ internal static class ArchitectureSourceSetExpander
     {
         private readonly ArchitectureContractDocument _document;
         private readonly IReadOnlyList<string>? _projectUniverse;
+        private readonly ArchitectureSourceSetLookupWork? _work;
+        private IReadOnlyList<string>? _layerUniverse;
+        private HashSet<string>? _assemblyUniverseMembership;
+        private HashSet<string>? _layerUniverseMembership;
+        private HashSet<string>? _projectUniverseMembership;
         private readonly Dictionary<string, ArchitectureSourceSetResolution> _resolutions =
             new(StringComparer.Ordinal);
         private readonly Dictionary<(string Set, string Source), string> _selectors = new();
         private readonly Dictionary<(string Set, string Source), ArchitecturePolicySourceLocation?> _itemLocations = new();
         private readonly List<ArchitectureSourceSetResolution> _ordered = new();
 
-        public SourceSetResolver(ArchitectureContractDocument document, IReadOnlyList<string>? projectUniverse = null)
+        public SourceSetResolver(
+            ArchitectureContractDocument document,
+            IReadOnlyList<string>? projectUniverse = null,
+            ArchitectureSourceSetLookupWork? work = null)
         {
             _document = document;
             _projectUniverse = projectUniverse;
+            _work = work;
 
             // Every declared set is resolved eagerly, so an unusable or empty declaration is a
             // policy error whether or not a contract happens to reference it.
@@ -633,9 +642,29 @@ internal static class ArchitectureSourceSetExpander
                         "empty. Declare the inputs the glob may resolve against.");
                 }
 
-                string[] matches = set.Kind == ArchitectureSourceSetKind.Project
-                    ? universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray()
-                    : universe.Where(candidate => NamespaceGlobPattern.Parse(glob).Match(candidate).Matched).ToArray();
+                string[] matches;
+                if (set.Kind == ArchitectureSourceSetKind.Project)
+                {
+                    matches = universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray();
+                }
+                else
+                {
+                    NamespaceGlobPattern pattern = NamespaceGlobPattern.Parse(glob);
+                    if (_work is not null)
+                    {
+                        _work.NamespaceGlobParses++;
+                    }
+
+                    matches = universe.Where(candidate =>
+                    {
+                        if (_work is not null)
+                        {
+                            _work.NamespaceGlobCandidateChecks++;
+                        }
+
+                        return pattern.Match(candidate).Matched;
+                    }).ToArray();
+                }
 
                 if (matches.Length == 0 && !set.Optional)
                 {
@@ -676,19 +705,67 @@ internal static class ArchitectureSourceSetExpander
         private bool IsInUniverse(ArchitectureSourceSetKind kind, string value)
         {
             IReadOnlyList<string> universe = Universe(kind);
+            if (_work is not null)
+            {
+                _work.ExplicitMemberMembershipQueries++;
+            }
 
             // A policy that declares no targets or no projects is a small policy that names its
             // sources directly; there is nothing to check the member against in that case.
-            return (universe.Count == 0 && !(kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
-                || universe.Contains(value, StringComparer.Ordinal);
+            if (universe.Count == 0 && !(kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
+            {
+                return true;
+            }
+
+            HashSet<string> membership = UniverseMembership(kind, universe);
+            if (_work is not null)
+            {
+                _work.ExplicitMemberMembershipProbes++;
+            }
+
+            return membership.Contains(value);
         }
 
-        private IReadOnlyList<string> Universe(ArchitectureSourceSetKind kind) => kind switch
+        private IReadOnlyList<string> Universe(ArchitectureSourceSetKind kind)
         {
-            ArchitectureSourceSetKind.Assembly => _document.Analysis.TargetAssemblies,
-            ArchitectureSourceSetKind.Layer => _document.Layers.Keys.ToArray(),
-            _ => _projectUniverse ?? _document.Analysis.Projects
-        };
+            if (kind == ArchitectureSourceSetKind.Layer)
+            {
+                if (_layerUniverse is null)
+                {
+                    string[] layers = _document.Layers.Keys.ToArray();
+                    _layerUniverse = layers;
+                    if (_work is not null)
+                    {
+                        _work.LayerUniverseMaterializations++;
+                        _work.LayerUniverseEntriesMaterialized += layers.Length;
+                    }
+                }
+
+                return _layerUniverse;
+            }
+
+            return kind == ArchitectureSourceSetKind.Assembly
+                ? _document.Analysis.TargetAssemblies
+                : _projectUniverse ?? _document.Analysis.Projects;
+        }
+
+        private HashSet<string> UniverseMembership(ArchitectureSourceSetKind kind, IReadOnlyList<string> universe) =>
+            kind switch
+            {
+                ArchitectureSourceSetKind.Assembly => _assemblyUniverseMembership ??= CreateUniverseMembership(universe),
+                ArchitectureSourceSetKind.Layer => _layerUniverseMembership ??= CreateUniverseMembership(universe),
+                _ => _projectUniverseMembership ??= CreateUniverseMembership(universe)
+            };
+
+        private HashSet<string> CreateUniverseMembership(IReadOnlyList<string> universe)
+        {
+            if (_work is not null)
+            {
+                _work.ExplicitMemberUniverseEntriesIndexed += universe.Count;
+            }
+
+            return new HashSet<string>(universe, StringComparer.Ordinal);
+        }
 
         private static string UniverseName(ArchitectureSourceSetKind kind) => kind switch
         {
