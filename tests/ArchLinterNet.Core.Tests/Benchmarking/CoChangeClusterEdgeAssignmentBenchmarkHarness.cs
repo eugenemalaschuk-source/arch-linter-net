@@ -133,7 +133,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
                 successCriterion = "Every disconnected workload records E visits after the change and every canonical cluster SHA-256 matches its before capture. The 5,000-edge disconnected median cluster-build time is at least 2x lower, while dense and small unobserved build medians show no repeatable slowdown above 10% and no retained-heap increase above 25%.",
                 killCriterion = "Reject on any canonical cluster hash mismatch, disconnected work above E visits after the change, less than 2x lower median cluster time at E=5,000, or repeatable dense/small unobserved build slowdown above 10% or retained-heap growth above 25%.",
                 memoryBoundary = "Per-thread allocated bytes and approximate retained managed-heap delta are measured; process peak working set is not measured.",
-                observerOverheadMethod = "Nine paired samples alternate unobserved-first and observed-first order; report the median paired observed-minus-unobserved graph-build time."
+                observerOverheadMethod = "Nine paired samples alternate unobserved-first and observed-first order; report the median paired observed-minus-unobserved graph-build time as a diagnostic. Negative deltas are runtime and GC measurement noise, not negative observer cost."
             },
             workloads
         };
@@ -208,7 +208,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         decimal medianUnobservedBuild = Median(samples.Select(static sample => sample.UnobservedBuildMilliseconds));
         decimal medianObservedBuild = Median(samples.Select(static sample => sample.ObservedBuildMilliseconds));
         decimal medianClusterBuild = Median(samples.Select(static sample => sample.ClusterBuildMilliseconds));
-        decimal medianObserverOverhead = Median(samples.Select(static sample => sample.BenchmarkObserverOverheadMilliseconds));
+        decimal medianObserverDelta = Median(samples.Select(static sample => sample.PairedObservedMinusUnobservedGraphBuildMilliseconds));
         decimal clusterPhaseShare = medianObservedBuild == 0 ? 0 : medianClusterBuild / medianObservedBuild;
         return new WorkloadEvidence(
             input.WorkloadId,
@@ -225,7 +225,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
             medianUnobservedBuild,
             medianObservedBuild,
             medianClusterBuild,
-            medianObserverOverhead,
+            medianObserverDelta,
             clusterPhaseShare,
             clusterPhaseShare >= 1 ? null : 1m / (1m - clusterPhaseShare),
             samples);
@@ -399,7 +399,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         long CoChangeClusterEdgeVisits,
         long ObservedAllocatedBytes,
         long ObservedRetainedManagedHeapDeltaBytes,
-        decimal BenchmarkObserverOverheadMilliseconds,
+        decimal PairedObservedMinusUnobservedGraphBuildMilliseconds,
         string CanonicalClusterSha256);
 
     private sealed record WorkloadEvidence(
@@ -415,7 +415,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         decimal MedianUnobservedGraphBuildMilliseconds,
         decimal MedianObservedGraphBuildMilliseconds,
         decimal MedianClusterBuildMilliseconds,
-        decimal MedianBenchmarkObserverOverheadMilliseconds,
+        decimal MedianPairedObservedMinusUnobservedGraphBuildMilliseconds,
         decimal TargetPhaseShareOfGraphBuild,
         decimal? MaximumGraphBuildSpeedupIfClusterPhaseWereZero,
         IReadOnlyList<Sample> Samples);

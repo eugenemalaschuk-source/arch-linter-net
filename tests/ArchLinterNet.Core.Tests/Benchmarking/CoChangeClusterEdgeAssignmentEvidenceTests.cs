@@ -105,11 +105,11 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
         }
 
         decimal[] overheads = samples
-            .Select(static sample => sample.GetProperty("benchmarkObserverOverheadMilliseconds").GetDecimal())
+            .Select(static sample => sample.GetProperty("pairedObservedMinusUnobservedGraphBuildMilliseconds").GetDecimal())
             .Order()
             .ToArray();
         Assert.That(
-            workload.GetProperty("medianBenchmarkObserverOverheadMilliseconds").GetDecimal(),
+            workload.GetProperty("medianPairedObservedMinusUnobservedGraphBuildMilliseconds").GetDecimal(),
             Is.EqualTo(overheads[overheads.Length / 2]),
             workloadId);
     }
