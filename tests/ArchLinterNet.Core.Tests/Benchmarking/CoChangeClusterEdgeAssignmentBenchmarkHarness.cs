@@ -19,7 +19,7 @@ namespace ArchLinterNet.Core.Tests.Benchmarking;
 [NonParallelizable]
 public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
 {
-    private const int SampleCount = 3;
+    private const int SampleCount = 9;
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         WriteIndented = true,
@@ -112,7 +112,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         WorkloadEvidence[] workloads = inputs.Select(input => CaptureWorkload(input, stage)).ToArray();
         var evidence = new
         {
-            schemaVersion = "issue-1140-cochange-cluster-edge-assignment-evidence/v1",
+            schemaVersion = "issue-1140-cochange-cluster-edge-assignment-evidence/v2",
             captureStage = stage,
             capturedAtUtc = DateTimeOffset.UtcNow,
             sourceRevision = ReadSourceRevision(repositoryRoot),
@@ -131,7 +131,8 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
                 expectedLocalEffect = "The 5,000-edge disconnected catalog shape drops component-assignment edge visits from 25,000,000 to 5,000. Dense shapes remain E visits; required sorting remains.",
                 successCriterion = "Every disconnected workload records E visits after the change and every canonical cluster SHA-256 matches its before capture. The 5,000-edge disconnected median cluster-build time is at least 2x lower, while dense and small unobserved build medians show no repeatable slowdown above 10% and no retained-heap increase above 25%.",
                 killCriterion = "Reject on any canonical cluster hash mismatch, disconnected work above E visits after the change, less than 2x lower median cluster time at E=5,000, or repeatable dense/small unobserved build slowdown above 10% or retained-heap growth above 25%.",
-                memoryBoundary = "Per-thread allocated bytes and approximate retained managed-heap delta are measured; process peak working set is not measured."
+                memoryBoundary = "Per-thread allocated bytes and approximate retained managed-heap delta are measured; process peak working set is not measured.",
+                observerOverheadMethod = "Nine paired samples alternate unobserved-first and observed-first order; report the median paired observed-minus-unobserved graph-build time."
             },
             workloads
         };
@@ -155,15 +156,30 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
     {
         CoChangeFixture fixture = CreateFixture(input);
         CoChangeGraph warmup = Build(fixture, withObserver: false);
+        CoChangeGraph observedWarmup = Build(fixture, withObserver: true);
         string canonicalClusterSha256 = ClusterIdentity(warmup);
         Assert.That(warmup.Clusters, Has.Count.EqualTo(input.Dimensions["component_count"]), input.WorkloadId);
+        Assert.That(ClusterIdentity(observedWarmup), Is.EqualTo(canonicalClusterSha256), input.WorkloadId);
         GC.KeepAlive(warmup);
+        GC.KeepAlive(observedWarmup);
 
         List<Sample> samples = new(SampleCount);
         for (int ordinal = 0; ordinal < SampleCount; ordinal++)
         {
-            RunSample unobserved = CaptureSample(fixture, withObserver: false);
-            RunSample observed = CaptureSample(fixture, withObserver: true);
+            bool observedRunFirst = ordinal % 2 == 1;
+            RunSample unobserved;
+            RunSample observed;
+            if (observedRunFirst)
+            {
+                observed = CaptureSample(fixture, withObserver: true);
+                unobserved = CaptureSample(fixture, withObserver: false);
+            }
+            else
+            {
+                unobserved = CaptureSample(fixture, withObserver: false);
+                observed = CaptureSample(fixture, withObserver: true);
+            }
+
             Assert.That(unobserved.CanonicalClusterSha256, Is.EqualTo(canonicalClusterSha256), input.WorkloadId);
             Assert.That(observed.CanonicalClusterSha256, Is.EqualTo(canonicalClusterSha256), input.WorkloadId);
 
@@ -174,6 +190,8 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
                 : edgeCount;
             Assert.That(observed.CoChangeClusterEdgeVisits, Is.EqualTo(expectedVisits), input.WorkloadId);
             samples.Add(new Sample(
+                ordinal + 1,
+                observedRunFirst,
                 unobserved.BuildMilliseconds,
                 unobserved.AllocatedBytes,
                 unobserved.RetainedManagedHeapDeltaBytes,
@@ -189,6 +207,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         decimal medianUnobservedBuild = Median(samples.Select(static sample => sample.UnobservedBuildMilliseconds));
         decimal medianObservedBuild = Median(samples.Select(static sample => sample.ObservedBuildMilliseconds));
         decimal medianClusterBuild = Median(samples.Select(static sample => sample.ClusterBuildMilliseconds));
+        decimal medianObserverOverhead = Median(samples.Select(static sample => sample.BenchmarkObserverOverheadMilliseconds));
         decimal clusterPhaseShare = medianObservedBuild == 0 ? 0 : medianClusterBuild / medianObservedBuild;
         return new WorkloadEvidence(
             input.WorkloadId,
@@ -205,6 +224,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
             medianUnobservedBuild,
             medianObservedBuild,
             medianClusterBuild,
+            medianObserverOverhead,
             clusterPhaseShare,
             clusterPhaseShare >= 1 ? null : 1m / (1m - clusterPhaseShare),
             samples);
@@ -354,6 +374,8 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         string CanonicalClusterSha256);
 
     private sealed record Sample(
+        int SampleNumber,
+        bool ObservedRunFirst,
         decimal UnobservedBuildMilliseconds,
         long UnobservedAllocatedBytes,
         long UnobservedRetainedManagedHeapDeltaBytes,
@@ -378,6 +400,7 @@ public sealed class CoChangeClusterEdgeAssignmentBenchmarkHarness
         decimal MedianUnobservedGraphBuildMilliseconds,
         decimal MedianObservedGraphBuildMilliseconds,
         decimal MedianClusterBuildMilliseconds,
+        decimal MedianBenchmarkObserverOverheadMilliseconds,
         decimal TargetPhaseShareOfGraphBuild,
         decimal? MaximumGraphBuildSpeedupIfClusterPhaseWereZero,
         IReadOnlyList<Sample> Samples);
