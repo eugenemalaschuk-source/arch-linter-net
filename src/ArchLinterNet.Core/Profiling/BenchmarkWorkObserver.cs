@@ -10,6 +10,8 @@ internal sealed class BenchmarkWorkObserver
 {
     private long _astSemanticLookups;
     private long _celContextConstructions;
+    private long _coChangeClusterBuildElapsedTicks;
+    private long _coChangeClusterEdgeVisits;
     private long _contractMetadataIndexPathScans;
     private long _contractMetadataNodeVisits;
     private long _contractMetadataOwnerBucketLookups;
@@ -91,6 +93,8 @@ internal sealed class BenchmarkWorkObserver
     internal long AstSemanticLookups => Interlocked.Read(ref _astSemanticLookups);
     internal long LayerMembershipProbes => Interlocked.Read(ref _layerMembershipProbes);
     internal long CelContextConstructions => Interlocked.Read(ref _celContextConstructions);
+    internal long CoChangeClusterBuildElapsedTicks => Interlocked.Read(ref _coChangeClusterBuildElapsedTicks);
+    internal long CoChangeClusterEdgeVisits => Interlocked.Read(ref _coChangeClusterEdgeVisits);
     internal long ContractMetadataIndexPathScans => Interlocked.Read(ref _contractMetadataIndexPathScans);
     internal long ContractMetadataNodeVisits => Interlocked.Read(ref _contractMetadataNodeVisits);
     internal long ContractMetadataOwnerBucketLookups => Interlocked.Read(ref _contractMetadataOwnerBucketLookups);
@@ -259,6 +263,12 @@ internal sealed class BenchmarkWorkObserver
         Interlocked.Increment(ref _celContextConstructions);
     }
 
+    internal void RecordCoChangeClusterBuild(long elapsedTicks, long edgeVisits)
+    {
+        Interlocked.Add(ref _coChangeClusterBuildElapsedTicks, elapsedTicks);
+        Interlocked.Add(ref _coChangeClusterEdgeVisits, edgeVisits);
+    }
+
     internal void RecordContractMetadataIndexPathScan()
     {
         Interlocked.Increment(ref _contractMetadataIndexPathScans);
@@ -321,6 +331,8 @@ internal sealed class BenchmarkWorkObserver
         AddIfObserved(values, nameof(AstSemanticLookups), AstSemanticLookups);
         AddIfObserved(values, nameof(LayerMembershipProbes), LayerMembershipProbes);
         AddIfObserved(values, nameof(CelContextConstructions), CelContextConstructions);
+        AddIfObserved(values, nameof(CoChangeClusterBuildElapsedTicks), CoChangeClusterBuildElapsedTicks);
+        AddIfObserved(values, nameof(CoChangeClusterEdgeVisits), CoChangeClusterEdgeVisits);
         AddIfObserved(values, nameof(ContractMetadataIndexPathScans), ContractMetadataIndexPathScans);
         AddIfObserved(values, nameof(ContractMetadataNodeVisits), ContractMetadataNodeVisits);
         AddIfObserved(values, nameof(ContractMetadataOwnerBucketLookups), ContractMetadataOwnerBucketLookups);

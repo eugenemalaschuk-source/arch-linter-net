@@ -1,14 +1,18 @@
+using System.Diagnostics;
 using ArchLinterNet.Core.Contracts;
 using ArchLinterNet.Core.History.Canonical;
 using ArchLinterNet.Core.History.Configuration;
 using ArchLinterNet.Core.History.Git;
 using ArchLinterNet.Core.History.Tasks;
+using ArchLinterNet.Core.Profiling;
 
 namespace ArchLinterNet.Core.History.Evidence;
 
 // Builds the graph only from canonical evidence produced by ingestion. In particular, it never
 // revisits source spellings, raw paths, or rename decisions; it projects the settled evidence.
-internal sealed class CoChangeGraphBuilder(HistoryAnalysisConfiguration configuration)
+internal sealed class CoChangeGraphBuilder(
+    HistoryAnalysisConfiguration configuration,
+    BenchmarkWorkObserver? benchmarkWorkObserver = null)
 {
     public CoChangeGraph Build(
         IReadOnlyList<LogicalFile> files,
@@ -246,24 +250,37 @@ internal sealed class CoChangeGraphBuilder(HistoryAnalysisConfiguration configur
             return [];
         }
 
+        long startTicks = benchmarkWorkObserver is null ? 0 : Stopwatch.GetTimestamp();
+        long edgeVisits = 0;
         List<CoChangeCluster> clusters = [];
         foreach (IGrouping<CoChangeCohort, CoChangePair> group in baseEdges
                      .Where(pair => pair.CombinedCoChange >= threshold.Value)
                      .GroupBy(static edge => edge.Cohort))
         {
-            clusters.AddRange(BuildCohortClusters(group.Key, [.. group]));
+            clusters.AddRange(BuildCohortClusters(group.Key, [.. group], benchmarkWorkObserver, ref edgeVisits));
         }
 
         clusters.Sort(CompareClusters);
+        if (benchmarkWorkObserver is not null)
+        {
+            benchmarkWorkObserver.RecordCoChangeClusterBuild(Stopwatch.GetTimestamp() - startTicks, edgeVisits);
+        }
+
         return clusters;
     }
 
-    private static IEnumerable<CoChangeCluster> BuildCohortClusters(CoChangeCohort cohort, IReadOnlyList<CoChangePair> edges)
+    private static List<CoChangeCluster> BuildCohortClusters(
+        CoChangeCohort cohort,
+        IReadOnlyList<CoChangePair> edges,
+        BenchmarkWorkObserver? benchmarkWorkObserver,
+        ref long edgeVisits)
     {
         Dictionary<CoChangeVertex, List<CoChangePair>> adjacency = BuildAdjacency(edges);
         HashSet<CoChangeVertex> visited = [];
         List<CoChangeVertex> startVertices = [.. adjacency.Keys];
         startVertices.Sort(CompareVertices);
+        Dictionary<CoChangeVertex, int> componentByVertex = [];
+        List<List<CoChangeVertex>> components = [];
         foreach (CoChangeVertex start in startVertices)
         {
             if (!visited.Add(start))
@@ -277,8 +294,47 @@ internal sealed class CoChangeGraphBuilder(HistoryAnalysisConfiguration configur
                 continue;
             }
 
-            yield return BuildCluster(cohort, members, edges);
+            int componentId = components.Count;
+            components.Add(members);
+            foreach (CoChangeVertex member in members)
+            {
+                componentByVertex.Add(member, componentId);
+            }
         }
+
+        List<List<CoChangePair>> componentEdges = new(components.Count);
+        for (int componentId = 0; componentId < components.Count; componentId++)
+        {
+            componentEdges.Add([]);
+        }
+
+        if (benchmarkWorkObserver is null)
+        {
+            foreach (CoChangePair edge in edges)
+            {
+                componentEdges[componentByVertex[edge.First]].Add(edge);
+            }
+        }
+        else
+        {
+            foreach (CoChangePair edge in edges)
+            {
+                edgeVisits++;
+                componentEdges[componentByVertex[edge.First]].Add(edge);
+            }
+        }
+
+        List<CoChangeCluster> clusters = new(components.Count);
+        for (int componentId = 0; componentId < components.Count; componentId++)
+        {
+            List<CoChangePair> clusterEdges = componentEdges[componentId];
+            clusterEdges.Sort(Comparer<CoChangePair>.Create(ComparePairs));
+            decimal maximum = clusterEdges.Max(static edge => edge.CombinedCoChange!.Value);
+            decimal aggregate = Quantize(clusterEdges.Sum(static edge => edge.CombinedCoChange!.Value));
+            clusters.Add(new CoChangeCluster(cohort, components[componentId], clusterEdges, maximum, aggregate));
+        }
+
+        return clusters;
     }
 
     private static Dictionary<CoChangeVertex, List<CoChangePair>> BuildAdjacency(IReadOnlyList<CoChangePair> edges)
@@ -317,18 +373,6 @@ internal sealed class CoChangeGraphBuilder(HistoryAnalysisConfiguration configur
 
         members.Sort(CompareVertices);
         return members;
-    }
-
-    private static CoChangeCluster BuildCluster(CoChangeCohort cohort, List<CoChangeVertex> members, IReadOnlyList<CoChangePair> edges)
-    {
-        HashSet<CoChangeVertex> memberSet = [.. members];
-        List<CoChangePair> clusterEdges = edges
-            .Where(edge => memberSet.Contains(edge.First) && memberSet.Contains(edge.Second))
-            .OrderBy(static edge => edge, Comparer<CoChangePair>.Create(ComparePairs))
-            .ToList();
-        decimal maximum = clusterEdges.Max(static edge => edge.CombinedCoChange!.Value);
-        decimal aggregate = Quantize(clusterEdges.Sum(static edge => edge.CombinedCoChange!.Value));
-        return new CoChangeCluster(cohort, members, clusterEdges, maximum, aggregate);
     }
 
     private static void AddAdjacent(
