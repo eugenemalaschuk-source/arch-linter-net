@@ -1,11 +1,11 @@
 {
   "schemaVersion": "issue-1139-bottleneck-scorer-evidence/v1",
   "captureStage": "after",
-  "capturedAtUtc": "2026-12-30T10:11:53.0680568+00:00",
-  "sourceRevision": "64b2d82af2fbc35a3eaf2883ce238b1783067939",
+  "capturedAtUtc": "2026-12-30T10:32:06.1977997+00:00",
+  "sourceRevision": "730626c35d7dfd5dc2ef17d3830d44e900cb7066",
   "sourceRevisionWasOverridden": false,
   "checkoutWasDirty": false,
-  "scorerSourceSha256": "00d44b432531c72b62d06a02c4a754d3d4e0c32a2f39b77d7ce24fef8b055395",
+  "scorerSourceSha256": "71220a03b936dbb77cf9bf561b4316dc1383620341bcf912ad7580366b55a5b7",
   "runtime": ".NET 10.0.16",
   "os": "Microsoft Windows 10.0.26300",
   "architecture": "X64",
@@ -20,32 +20,32 @@
     "fileCommitCount": 1000,
     "taskKeyCount": 1000,
     "independentTaskPairCount": 499500,
-    "medianFullIngestionMilliseconds": 1258.2007,
-    "medianScoringPhaseMilliseconds": 1147.988,
-    "medianTargetScorerMilliseconds": 993.3305,
-    "targetScorerShareOfScoringPhase": 0.8652795151168827548720021464,
-    "targetScorerShareOfCoreIngestion": 0.7894849367036594400241551288,
-    "maximumCoreIngestionSpeedupIfScorerTimeWereZero": 4.7502538979469944146227095379,
+    "medianFullIngestionMilliseconds": 1399.7742,
+    "medianScoringPhaseMilliseconds": 1268.196,
+    "medianTargetScorerMilliseconds": 1222.4601,
+    "targetScorerShareOfScoringPhase": 0.9639362527558831600162750868,
+    "targetScorerShareOfCoreIngestion": 0.8733266408253559752708686872,
+    "maximumCoreIngestionSpeedupIfScorerTimeWereZero": 7.8943197410696611267801037788,
     "cliStartupAndReportSerialization": "not measured; the Core ingestion bound is an upper bound for complete CLI speedup because process startup and report publication add time outside this measured boundary.",
     "samples": [
       {
-        "FullIngestionMilliseconds": 1286.4748,
-        "ScoringPhaseMilliseconds": 1147.988,
-        "TargetScorerMilliseconds": 929.527,
+        "FullIngestionMilliseconds": 1708.5025,
+        "ScoringPhaseMilliseconds": 1580.901,
+        "TargetScorerMilliseconds": 1048.7948,
         "IndependentTaskPairCount": 499500,
         "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
       },
       {
-        "FullIngestionMilliseconds": 1258.2007,
-        "ScoringPhaseMilliseconds": 1148.869,
-        "TargetScorerMilliseconds": 1149.9358,
+        "FullIngestionMilliseconds": 1399.7742,
+        "ScoringPhaseMilliseconds": 1268.196,
+        "TargetScorerMilliseconds": 1240.6939,
         "IndependentTaskPairCount": 499500,
         "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
       },
       {
-        "FullIngestionMilliseconds": 1166.8898,
-        "ScoringPhaseMilliseconds": 1061.171,
-        "TargetScorerMilliseconds": 993.3305,
+        "FullIngestionMilliseconds": 1366.9924,
+        "ScoringPhaseMilliseconds": 1248.426,
+        "TargetScorerMilliseconds": 1222.4601,
         "IndependentTaskPairCount": 499500,
         "CanonicalEvidenceSha256": "532a845614698c810d2f9ad8dcdc2b5717be04eef2557495f0deed5a3d5dda63"
       }
@@ -86,7 +86,7 @@
       "CanonicalEvidenceSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8",
       "Samples": [
         {
-          "ScorerMilliseconds": 318.3836,
+          "ScorerMilliseconds": 486.9766,
           "AllocatedBytes": 317993184,
           "ApproximateLiveHeapDeltaBytes": 68556672,
           "IndependentTaskPairCount": 124350,
@@ -96,9 +96,9 @@
           "PairEvidenceProjectionSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8"
         },
         {
-          "ScorerMilliseconds": 391.2057,
+          "ScorerMilliseconds": 439.8336,
           "AllocatedBytes": 317993184,
-          "ApproximateLiveHeapDeltaBytes": 68556440,
+          "ApproximateLiveHeapDeltaBytes": 68556416,
           "IndependentTaskPairCount": 124350,
           "ExclusiveCommitIdCount": 494894,
           "ProvenanceRecordCount": 494894,
@@ -106,7 +106,7 @@
           "PairEvidenceProjectionSha256": "9c453af6e4eb9990c58006ece57de4eb204fb7d3c96562f91a7de9a269ca06b8"
         },
         {
-          "ScorerMilliseconds": 290.5145,
+          "ScorerMilliseconds": 363.1506,
           "AllocatedBytes": 317993184,
           "ApproximateLiveHeapDeltaBytes": 68556416,
           "IndependentTaskPairCount": 124350,
@@ -141,7 +141,7 @@
       "CanonicalEvidenceSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309",
       "Samples": [
         {
-          "ScorerMilliseconds": 79.0635,
+          "ScorerMilliseconds": 95.4312,
           "AllocatedBytes": 78982352,
           "ApproximateLiveHeapDeltaBytes": 17018632,
           "IndependentTaskPairCount": 30925,
@@ -151,7 +151,7 @@
           "PairEvidenceProjectionSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309"
         },
         {
-          "ScorerMilliseconds": 64.2409,
+          "ScorerMilliseconds": 94.0212,
           "AllocatedBytes": 78982352,
           "ApproximateLiveHeapDeltaBytes": 17018400,
           "IndependentTaskPairCount": 30925,
@@ -161,7 +161,7 @@
           "PairEvidenceProjectionSha256": "f1c6fe6e325bc4a12a996b9f921a221322a8178d27db1557fbbfe29fc424f309"
         },
         {
-          "ScorerMilliseconds": 74.2819,
+          "ScorerMilliseconds": 70.3969,
           "AllocatedBytes": 78982352,
           "ApproximateLiveHeapDeltaBytes": 17018400,
           "IndependentTaskPairCount": 30925,
@@ -196,7 +196,7 @@
       "CanonicalEvidenceSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3",
       "Samples": [
         {
-          "ScorerMilliseconds": 7.3928,
+          "ScorerMilliseconds": 7.6132,
           "AllocatedBytes": 12539288,
           "ApproximateLiveHeapDeltaBytes": 2695480,
           "IndependentTaskPairCount": 4900,
@@ -206,7 +206,7 @@
           "PairEvidenceProjectionSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3"
         },
         {
-          "ScorerMilliseconds": 7.2822,
+          "ScorerMilliseconds": 7.0995,
           "AllocatedBytes": 12539288,
           "ApproximateLiveHeapDeltaBytes": 2695248,
           "IndependentTaskPairCount": 4900,
@@ -216,7 +216,7 @@
           "PairEvidenceProjectionSha256": "79954e9ffbc3c1ed04676401df2c3a13c33bbb3ffe93f512f3a0ffa3a485d5c3"
         },
         {
-          "ScorerMilliseconds": 10.5152,
+          "ScorerMilliseconds": 9.7353,
           "AllocatedBytes": 12539288,
           "ApproximateLiveHeapDeltaBytes": 2695248,
           "IndependentTaskPairCount": 4900,
@@ -250,9 +250,9 @@
       "CanonicalEvidenceSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563",
       "Samples": [
         {
-          "ScorerMilliseconds": 1167.9994,
+          "ScorerMilliseconds": 1373.2689,
           "AllocatedBytes": 991963200,
-          "ApproximateLiveHeapDeltaBytes": 227967864,
+          "ApproximateLiveHeapDeltaBytes": 227968704,
           "IndependentTaskPairCount": 499500,
           "ExclusiveCommitIdCount": 999000,
           "ProvenanceRecordCount": 999000,
@@ -260,9 +260,9 @@
           "PairEvidenceProjectionSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563"
         },
         {
-          "ScorerMilliseconds": 969.3256,
+          "ScorerMilliseconds": 1264.9725,
           "AllocatedBytes": 991963192,
-          "ApproximateLiveHeapDeltaBytes": 227968784,
+          "ApproximateLiveHeapDeltaBytes": 227968760,
           "IndependentTaskPairCount": 499500,
           "ExclusiveCommitIdCount": 999000,
           "ProvenanceRecordCount": 999000,
@@ -270,7 +270,7 @@
           "PairEvidenceProjectionSha256": "4cc670a3efe8ae39b7505dbd14e758d9371acdc11c1f6310943158b0fc69b563"
         },
         {
-          "ScorerMilliseconds": 1267.8996,
+          "ScorerMilliseconds": 1222.8672,
           "AllocatedBytes": 991963192,
           "ApproximateLiveHeapDeltaBytes": 227968784,
           "IndependentTaskPairCount": 499500,
@@ -304,7 +304,7 @@
       "CanonicalEvidenceSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879",
       "Samples": [
         {
-          "ScorerMilliseconds": 226.8675,
+          "ScorerMilliseconds": 262.3273,
           "AllocatedBytes": 247876808,
           "ApproximateLiveHeapDeltaBytes": 56932336,
           "IndependentTaskPairCount": 124750,
@@ -314,7 +314,7 @@
           "PairEvidenceProjectionSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879"
         },
         {
-          "ScorerMilliseconds": 350.0578,
+          "ScorerMilliseconds": 277.4537,
           "AllocatedBytes": 247876808,
           "ApproximateLiveHeapDeltaBytes": 56932104,
           "IndependentTaskPairCount": 124750,
@@ -324,9 +324,9 @@
           "PairEvidenceProjectionSha256": "6a84126fa304aca556e12fcd9c3ab49f57711ddf6e672d02399a7ed60c9b8879"
         },
         {
-          "ScorerMilliseconds": 247.9658,
+          "ScorerMilliseconds": 287.1991,
           "AllocatedBytes": 247876808,
-          "ApproximateLiveHeapDeltaBytes": 56932080,
+          "ApproximateLiveHeapDeltaBytes": 56932104,
           "IndependentTaskPairCount": 124750,
           "ExclusiveCommitIdCount": 249500,
           "ProvenanceRecordCount": 249500,
@@ -358,7 +358,7 @@
       "CanonicalEvidenceSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d",
       "Samples": [
         {
-          "ScorerMilliseconds": 6.4423,
+          "ScorerMilliseconds": 8.264,
           "AllocatedBytes": 9931632,
           "ApproximateLiveHeapDeltaBytes": 2278080,
           "IndependentTaskPairCount": 4950,
@@ -368,7 +368,7 @@
           "PairEvidenceProjectionSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d"
         },
         {
-          "ScorerMilliseconds": 13.8466,
+          "ScorerMilliseconds": 13.797,
           "AllocatedBytes": 9931632,
           "ApproximateLiveHeapDeltaBytes": 2277848,
           "IndependentTaskPairCount": 4950,
@@ -378,7 +378,7 @@
           "PairEvidenceProjectionSha256": "35cfd30ac44c58a5b7911b8927b686914f1b697f03e0d0cfd2b4165799eb835d"
         },
         {
-          "ScorerMilliseconds": 6.172,
+          "ScorerMilliseconds": 6.9168,
           "AllocatedBytes": 9931632,
           "ApproximateLiveHeapDeltaBytes": 2277848,
           "IndependentTaskPairCount": 4950,
