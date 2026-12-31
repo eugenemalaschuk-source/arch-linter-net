@@ -82,6 +82,32 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         });
     }
 
+    [Test]
+    public void SourceSetYamlModelsRemainMutableAfterConstruction()
+    {
+        ArchitectureContractDocument document = new();
+        Assert.That(document.SourceSets, Is.Empty);
+        Dictionary<string, ArchitectureSourceSet> sourceSets = new(StringComparer.Ordinal);
+        document.SourceSets = sourceSets;
+
+        ArchitectureSourceSet declaration = new();
+        Assert.That(declaration.Kind, Is.EqualTo(ArchitectureSourceSetKind.Assembly));
+        declaration.Kind = ArchitectureSourceSetKind.Layer;
+        Assert.That(declaration.Kind, Is.EqualTo(ArchitectureSourceSetKind.Layer));
+
+        Assert.That(declaration.Members, Is.Empty);
+        List<string> members = ["Acme.Layer"];
+        declaration.Members = members;
+        Assert.That(declaration.Members, Is.SameAs(members));
+
+        Assert.That(declaration.Globs, Is.Empty);
+        List<string> globs = ["Acme.*"];
+        declaration.Globs = globs;
+        Assert.That(declaration.Globs, Is.SameAs(globs));
+
+        Assert.That(document.SourceSets, Is.SameAs(sourceSets));
+    }
+
     private static ArchitectureContractDocument CreateDocument(int layerCount)
     {
         Dictionary<string, ArchitectureLayer> layers = new(StringComparer.Ordinal);
