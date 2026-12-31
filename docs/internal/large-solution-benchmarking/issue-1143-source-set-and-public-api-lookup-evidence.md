@@ -62,19 +62,20 @@ measurements.
 
 Every row reports full `PublicApiSnapshotDiffer.Diff` timing and allocation, including required
 grouping and canonical ordering; the row isolates the workload shape, not just the binding helper.
-Candidate identity groups indexed are `A`; repeated group scans are zero. Baseline scans are `W×A`.
+The baseline visits `A` identity groups once per wildcard (`W×A`); the candidate visits them once
+to build the identity index (`A`), then performs `W` dictionary lookups.
 
-| Wildcards W | Actual identity groups A | Groups scanned before → after | Median full diff before → after | Allocated bytes before → after | Canonical SHA-256 |
+| Wildcards W | Actual identity groups A | Identity-group visits: baseline scan → candidate index | Median full diff before → after | Allocated bytes before → after | Canonical SHA-256 |
 |---:|---:|---:|---:|---:|---|
-| 32 | 32 | 1,024 → 0 (32 indexed) | 0.2793 → 0.1448 ms (1.93×) | 95,816 → 86,352 (−9.9%) | equal; see raw output |
-| 32 | 128 | 4,096 → 0 (128 indexed) | 0.7956 → 0.3073 ms (2.59×) | 220,640 → 219,288 (−0.6%) | equal; see raw output |
-| 32 | 512 | 16,384 → 0 (512 indexed) | 2.8455 → 1.1870 ms (2.40×) | 737,936 → 774,488 (+5.0%) | equal; see raw output |
-| 128 | 32 | 4,096 → 0 (32 indexed) | 0.7707 → 0.2708 ms (2.85×) | 287,456 → 243,432 (−15.3%) | equal; see raw output |
-| 128 | 128 | 16,384 → 0 (128 indexed) | 1.7264 → 0.4894 ms (3.53×) | 386,248 → 350,336 (−9.3%) | equal; see raw output |
-| 128 | 512 | 65,536 → 0 (512 indexed) | 5.9024 → 1.0748 ms (5.49×) | 906,000 → 907,992 (+0.2%) | equal; see raw output |
-| 512 | 32 | 16,384 → 0 (32 indexed) | 2.7487 → 0.9451 ms (2.91×) | 1,072,016 → 889,752 (−17.0%) | equal; see raw output |
-| 512 | 128 | 65,536 → 0 (128 indexed) | 6.0037 → 1.0722 ms (5.60×) | 1,173,264 → 999,112 (−14.8%) | equal; see raw output |
-| 512 | 512 | 262,144 → 0 (512 indexed) | 20.7624 → 1.7444 ms (11.90×) | 1,622,504 → 1,449,392 (−10.7%) | equal; see raw output |
+| 32 | 32 | 1,024 → 32 | 0.2793 → 0.1448 ms (1.93×) | 95,816 → 86,352 (−9.9%) | equal; see raw output |
+| 32 | 128 | 4,096 → 128 | 0.7956 → 0.3073 ms (2.59×) | 220,640 → 219,288 (−0.6%) | equal; see raw output |
+| 32 | 512 | 16,384 → 512 | 2.8455 → 1.1870 ms (2.40×) | 737,936 → 774,488 (+5.0%) | equal; see raw output |
+| 128 | 32 | 4,096 → 32 | 0.7707 → 0.2708 ms (2.85×) | 287,456 → 243,432 (−15.3%) | equal; see raw output |
+| 128 | 128 | 16,384 → 128 | 1.7264 → 0.4894 ms (3.53×) | 386,248 → 350,336 (−9.3%) | equal; see raw output |
+| 128 | 512 | 65,536 → 512 | 5.9024 → 1.0748 ms (5.49×) | 906,000 → 907,992 (+0.2%) | equal; see raw output |
+| 512 | 32 | 16,384 → 32 | 2.7487 → 0.9451 ms (2.91×) | 1,072,016 → 889,752 (−17.0%) | equal; see raw output |
+| 512 | 128 | 65,536 → 128 | 6.0037 → 1.0722 ms (5.60×) | 1,173,264 → 999,112 (−14.8%) | equal; see raw output |
+| 512 | 512 | 262,144 → 512 | 20.7624 → 1.7444 ms (11.90×) | 1,622,504 → 1,449,392 (−10.7%) | equal; see raw output |
 
 Temporary per-call peak retained memory for the public API lookup was not measured; allocation is
 reported directly. Twelve canonical hashes across the source-set and public API matrices match

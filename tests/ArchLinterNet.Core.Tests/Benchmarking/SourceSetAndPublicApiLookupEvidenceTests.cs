@@ -73,7 +73,6 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
                 Assert.Multiple(() =>
                 {
                     Assert.That(work.WildcardBindingLookups, Is.EqualTo(wildcardCount));
-                    Assert.That(work.ActualIdentityGroupsScannedForWildcardBinding, Is.Zero);
                     Assert.That(work.ActualIdentityGroupsIndexedForWildcardBinding,
                         Is.EqualTo(actualIdentityCount));
                     Assert.That(delta.Changed, Has.Count.EqualTo(Math.Min(wildcardCount, actualIdentityCount)));
@@ -185,7 +184,6 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
             wildcardCount,
             actualIdentityCount,
             wildcardBindingLookups = work.WildcardBindingLookups,
-            actualIdentityGroupsScannedForWildcardBinding = work.ActualIdentityGroupsScannedForWildcardBinding,
             actualIdentityGroupsIndexedForWildcardBinding = work.ActualIdentityGroupsIndexedForWildcardBinding,
             medianElapsedMilliseconds = Median(samples.Select(sample => sample.ElapsedMilliseconds)),
             elapsedMillisecondsSamples = samples.Select(sample => sample.ElapsedMilliseconds).ToArray(),

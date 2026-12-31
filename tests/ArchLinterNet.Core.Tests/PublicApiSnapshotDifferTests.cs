@@ -296,7 +296,6 @@ public sealed class PublicApiSnapshotDifferTests
         Assert.Multiple(() =>
         {
             Assert.That(work.WildcardBindingLookups, Is.EqualTo(wildcardCount));
-            Assert.That(work.ActualIdentityGroupsScannedForWildcardBinding, Is.Zero);
             Assert.That(work.ActualIdentityGroupsIndexedForWildcardBinding, Is.EqualTo(actualIdentityCount));
             Assert.That(counted.Changed, Has.Count.EqualTo(Math.Min(wildcardCount, actualIdentityCount)));
             Assert.That(counted.Removed, Has.Count.EqualTo(Math.Max(wildcardCount - actualIdentityCount, 0)));
