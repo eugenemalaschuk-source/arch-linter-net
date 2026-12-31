@@ -3,7 +3,7 @@ namespace ArchLinterNet.Core.Contracts;
 /// <summary>Optional deterministic work counts used by public API snapshot diff tests and evidence.</summary>
 internal sealed class PublicApiSnapshotDiffWork
 {
-    internal long ActualIdentityGroupsScannedForWildcardBinding { get; }
+    internal long ActualIdentityGroupsScannedForWildcardBinding { get; } = 0;
 
     internal long ActualIdentityGroupsIndexedForWildcardBinding { get; set; }
 

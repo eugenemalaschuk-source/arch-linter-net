@@ -91,18 +91,20 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         }
 
         string[] universe = layers.Keys.ToArray();
-        ArchitectureSourceSet sourceSet = new();
-        sourceSet.Kind = ArchitectureSourceSetKind.Layer;
-        sourceSet.Members = universe[^ExplicitMemberCount..].ToList();
-        sourceSet.Globs = _globs.ToList();
+        ArchitectureSourceSet sourceSet = new()
+        {
+            Kind = ArchitectureSourceSetKind.Layer,
+            Members = universe[^ExplicitMemberCount..].ToList(),
+            Globs = _globs.ToList(),
+        };
 
         ArchitectureContractDocument document = new()
         {
-            Layers = layers
-        };
-        document.SourceSets = new Dictionary<string, ArchitectureSourceSet>(StringComparer.Ordinal)
-        {
-            ["layers"] = sourceSet
+            Layers = layers,
+            SourceSets = new Dictionary<string, ArchitectureSourceSet>(StringComparer.Ordinal)
+            {
+                ["layers"] = sourceSet
+            }
         };
 
         return document;

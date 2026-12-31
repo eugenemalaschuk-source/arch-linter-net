@@ -1,5 +1,4 @@
 using ArchLinterNet.Core.Contracts.PolicyImports;
-using ArchLinterNet.Core.Contracts.Validators;
 using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Model;
 using ArchLinterNet.Core.Resolution;
@@ -54,8 +53,10 @@ internal sealed class ArchitectureSourceSetResolver
 
     public IReadOnlyList<ArchitectureSourceSetResolution> Resolutions => _ordered;
 
-    public string SelectorFor(string setName, string source) =>
-        _selectors.TryGetValue((setName, source), out string? selector) ? selector : source;
+    public string SelectorFor(string setName, string source)
+    {
+        return _selectors.GetValueOrDefault((setName, source), source);
+    }
 
     // The specific `members[i]`/`globs[i]` entry that resolved this source, falling back to the
     // set's own root location when the item-level path couldn't be resolved (e.g. a set with no
@@ -383,20 +384,28 @@ internal sealed class ArchitectureSourceSetResolver
         return new HashSet<string>(universe, StringComparer.Ordinal);
     }
 
-    private static bool HasDeferredProjectUniverse(ArchitectureContractDocument document) =>
-        !string.IsNullOrWhiteSpace(document.Analysis.Solution);
-
-    private static string UniverseName(ArchitectureSourceSetKind kind) => kind switch
+    private static bool HasDeferredProjectUniverse(ArchitectureContractDocument document)
     {
-        ArchitectureSourceSetKind.Assembly => "'analysis.target_assemblies'",
-        ArchitectureSourceSetKind.Layer => "'layers'",
-        _ => "'analysis.projects'"
-    };
+        return !string.IsNullOrWhiteSpace(document.Analysis.Solution);
+    }
 
-    private static string Describe(ArchitectureSourceSetKind kind) => kind switch
+    private static string UniverseName(ArchitectureSourceSetKind kind)
     {
-        ArchitectureSourceSetKind.Assembly => "assembly",
-        ArchitectureSourceSetKind.Layer => "layer",
-        _ => "project"
-    };
+        return kind switch
+        {
+            ArchitectureSourceSetKind.Assembly => "'analysis.target_assemblies'",
+            ArchitectureSourceSetKind.Layer => "'layers'",
+            _ => "'analysis.projects'"
+        };
+    }
+
+    private static string Describe(ArchitectureSourceSetKind kind)
+    {
+        return kind switch
+        {
+            ArchitectureSourceSetKind.Assembly => "assembly",
+            ArchitectureSourceSetKind.Layer => "layer",
+            _ => "project"
+        };
+    }
 }

@@ -3,8 +3,6 @@ using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Contracts.Validators;
 using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Model;
-using ArchLinterNet.Core.Resolution;
-
 namespace ArchLinterNet.Core.Contracts;
 
 // Expands `source_sets` declarations into concrete contract instances, exactly once, during
