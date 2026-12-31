@@ -89,8 +89,10 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
             using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, fileName)));
             JsonElement evidence = document.RootElement;
             Assert.That(evidence.GetProperty("captureStage").GetString(), Is.EqualTo(stage));
+            JsonElement[] workloads = evidence.GetProperty("workloads").EnumerateArray().ToArray();
+            Assert.That(workloads, Has.Length.EqualTo(catalogInputs.Count), stage);
 
-            foreach (JsonElement workload in evidence.GetProperty("workloads").EnumerateArray())
+            foreach (JsonElement workload in workloads)
             {
                 string workloadId = workload.GetProperty("workloadId").GetString()!;
                 BenchmarkHistoryWorkloadInput input = catalogInputs[workloadId];
@@ -102,8 +104,10 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
                     : edgeCount;
 
                 Assert.That(workload.GetProperty("family").GetString(), Is.EqualTo(family), workloadId);
-                AssertSha256(workload, "catalogInputSha256", workloadId);
-                AssertSha256(workload, "catalogExpectedShapeSha256", workloadId);
+                Assert.That(AssertSha256(workload, "catalogInputSha256", workloadId),
+                    Is.EqualTo(input.InputSha256), workloadId);
+                Assert.That(AssertSha256(workload, "catalogExpectedShapeSha256", workloadId),
+                    Is.EqualTo(input.ExpectedOutputSha256), workloadId);
                 Assert.That(workload.GetProperty("edgeCount").GetInt32(), Is.EqualTo(edgeCount), workloadId);
                 Assert.That(workload.GetProperty("componentCount").GetInt32(), Is.EqualTo(componentCount), workloadId);
                 AssertDimensionsMatch(input.Dimensions, workload.GetProperty("dimensions"), workloadId);
