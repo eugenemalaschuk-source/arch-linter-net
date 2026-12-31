@@ -269,9 +269,9 @@ internal sealed class ArchitectureSourceSetResolver
         string name,
         ArchitectureSourceSet set,
         string glob,
-        IReadOnlyCollection<string> matches)
+        string[] matches)
     {
-        if (matches.Count == 0 && !set.Optional)
+        if (matches.Length == 0 && !set.Optional)
         {
             throw new InvalidOperationException(
                 $"Source set '{name}' declares glob '{glob}' that matches nothing in " +
