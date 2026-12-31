@@ -68,7 +68,7 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
     public void SerializedEvidencePreservesEveryWorkloadAndSampleValue()
     {
         string repositoryRoot = new ArchitectureRepositoryRootResolver().Resolve();
-        Dictionary<string, BenchmarkHistoryWorkloadInput> catalogInputs = BenchmarkHistoryInputFactory
+        var catalogInputs = BenchmarkHistoryInputFactory
             .ReadCatalog(repositoryRoot)
             .Where(static input => input.OwnerIssue == "#1140")
             .ToDictionary(static input => input.WorkloadId, StringComparer.Ordinal);
@@ -86,7 +86,7 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
             ("after", "after.json")
         })
         {
-            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, fileName)));
+            using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidenceDirectory, fileName)));
             JsonElement evidence = document.RootElement;
             Assert.That(evidence.GetProperty("captureStage").GetString(), Is.EqualTo(stage));
 
