@@ -3,8 +3,6 @@ using ArchLinterNet.Core.Contracts.PolicyImports;
 using ArchLinterNet.Core.Contracts.Validators;
 using ArchLinterNet.Core.Discovery;
 using ArchLinterNet.Core.Model;
-using ArchLinterNet.Core.Resolution;
-
 namespace ArchLinterNet.Core.Contracts;
 
 // Expands `source_sets` declarations into concrete contract instances, exactly once, during
@@ -23,7 +21,7 @@ internal static class ArchitectureSourceSetExpander
 
     public static void Expand(ArchitectureContractDocument document)
     {
-        SourceSetResolver resolver = new(document);
+        ArchitectureSourceSetResolver resolver = new(document);
         List<ArchitectureContractExpansion> expansions = new();
 
         Families.ArchitectureContractGroups groups = document.Contracts;
@@ -111,7 +109,7 @@ internal static class ArchitectureSourceSetExpander
                 .Select(project => project.Path)
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToArray();
-            SourceSetResolver resolver = new(document, universe);
+            ArchitectureSourceSetResolver resolver = new(document, universe);
             List<ArchitectureContractExpansion> expansions = new();
             ExpansionContext context = new(document, resolver, expansions);
             Families.ArchitectureContractGroups groups = document.Contracts;
@@ -146,7 +144,7 @@ internal static class ArchitectureSourceSetExpander
 
     private static void ExpandGroup<TContract>(
         ArchitectureContractDocument document,
-        SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         List<ArchitectureContractExpansion> expansions,
         string group,
         List<TContract> contracts,
@@ -230,7 +228,7 @@ internal static class ArchitectureSourceSetExpander
 
     private static List<TContract> ExpandContract<TContract>(
         ArchitectureContractDocument document,
-        SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         List<ArchitectureContractExpansion> expansions,
         string group,
         TContract contract)
@@ -306,7 +304,7 @@ internal static class ArchitectureSourceSetExpander
     // parameter-count gate under its authored-contract, not just resolved-source, threshold).
     private sealed record ExpansionContext(
         ArchitectureContractDocument Document,
-        SourceSetResolver Resolver,
+        ArchitectureSourceSetResolver Resolver,
         List<ArchitectureContractExpansion> Expansions);
 
     private readonly record struct SourceSetField(string Name, ArchitectureSourceSetKind Kind);
@@ -448,260 +446,4 @@ internal static class ArchitectureSourceSetExpander
             SourceSetReferencePolicyLocation = sourceSetReferenceLocation
         };
 
-    internal sealed class SourceSetResolver
-    {
-        private readonly ArchitectureContractDocument _document;
-        private readonly IReadOnlyList<string>? _projectUniverse;
-        private readonly Dictionary<string, ArchitectureSourceSetResolution> _resolutions =
-            new(StringComparer.Ordinal);
-        private readonly Dictionary<(string Set, string Source), string> _selectors = new();
-        private readonly Dictionary<(string Set, string Source), ArchitecturePolicySourceLocation?> _itemLocations = new();
-        private readonly List<ArchitectureSourceSetResolution> _ordered = new();
-
-        public SourceSetResolver(ArchitectureContractDocument document, IReadOnlyList<string>? projectUniverse = null)
-        {
-            _document = document;
-            _projectUniverse = projectUniverse;
-
-            // Every declared set is resolved eagerly, so an unusable or empty declaration is a
-            // policy error whether or not a contract happens to reference it.
-            foreach ((string name, ArchitectureSourceSet set) in document.SourceSets)
-            {
-                if (set.Kind == ArchitectureSourceSetKind.Project &&
-                    HasDeferredProjectUniverse(document) && projectUniverse is null)
-                {
-                    continue;
-                }
-                // Point diagnostics at the authored `source_sets.<name>` node — including its
-                // originating fragment for a composed policy — before it can throw.
-                document.Provenance.SetValidationSubject(set);
-                ArchitectureSourceSetResolution resolution = ResolveDeclaration(name, set);
-                _resolutions[name] = resolution;
-                _ordered.Add(resolution);
-            }
-
-            document.Provenance.ResetValidationSubject();
-        }
-
-        public IReadOnlyList<ArchitectureSourceSetResolution> Resolutions => _ordered;
-
-        public string SelectorFor(string setName, string source) =>
-            _selectors.TryGetValue((setName, source), out string? selector) ? selector : source;
-
-        // The specific `members[i]`/`globs[i]` entry that resolved this source, falling back to the
-        // set's own root location when the item-level path couldn't be resolved (e.g. a set with no
-        // provenance, such as one built directly in a test rather than loaded from YAML).
-        public ArchitecturePolicySourceLocation? LocationFor(string setName, string source)
-        {
-            if (_itemLocations.TryGetValue((setName, source), out ArchitecturePolicySourceLocation? location))
-            {
-                return location;
-            }
-
-            return _resolutions.TryGetValue(setName, out ArchitectureSourceSetResolution? resolution)
-                ? resolution.PolicyLocation
-                : null;
-        }
-
-        public ArchitectureSourceSetResolution Resolve(
-            string contractName,
-            string field,
-            ArchitectureSourceSetKind kind,
-            string setName)
-        {
-            if (!_resolutions.TryGetValue(setName, out ArchitectureSourceSetResolution? resolution))
-            {
-                throw new InvalidOperationException(
-                    $"Contract '{contractName}' references unknown source set '{setName}' in " +
-                    $"'{field}'. Declare it under the document-level 'source_sets' map.");
-            }
-
-            if (resolution.Kind != kind)
-            {
-                throw new InvalidOperationException(
-                    $"Contract '{contractName}' references source set '{setName}' of kind " +
-                    $"'{Describe(resolution.Kind)}' in '{field}', which selects sources of kind " +
-                    $"'{Describe(kind)}'. Declare a set whose 'kind' matches the referencing field.");
-            }
-
-            return resolution;
-        }
-
-        public void ValidateExplicitSource(
-            string contractName,
-            string group,
-            ArchitectureSourceSetKind kind,
-            string source)
-        {
-            if (IsInUniverse(kind, source))
-            {
-                return;
-            }
-
-            throw new InvalidOperationException(
-                $"Contract '{contractName}' in '{group}' lists source '{source}' in 'sources' that is " +
-                $"not declared in {UniverseName(kind)}. Every expanded source must be a declared " +
-                "policy input.");
-        }
-
-        private ArchitectureSourceSetResolution ResolveDeclaration(string name, ArchitectureSourceSet set)
-        {
-            RequireUsableDeclaration(name, set);
-
-            SortedSet<string> resolved = new(StringComparer.Ordinal);
-            AddMembers(name, set, resolved);
-            AddGlobMatches(name, set, resolved);
-
-            if (resolved.Count == 0 && !set.Optional)
-            {
-                throw new InvalidOperationException(
-                    $"Source set '{name}' resolved to no source. Declare at least one usable member " +
-                    "or glob, or declare the set 'optional: true' with a reason.");
-            }
-
-            return new ArchitectureSourceSetResolution(
-                name,
-                set.Kind,
-                resolved.ToArray(),
-                set.Optional,
-                set.Reason)
-            {
-                PolicyLocation = _document.Provenance.LocationForSourceSet(name)
-            };
-        }
-
-        private static void RequireUsableDeclaration(string name, ArchitectureSourceSet set)
-        {
-            if (set.Members.Count == 0 && set.Globs.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"Source set '{name}' declares neither 'members' nor 'globs'. A set with nothing " +
-                    "to resolve cannot expand any contract.");
-            }
-
-            if (set.Optional && string.IsNullOrWhiteSpace(set.Reason))
-            {
-                throw new InvalidOperationException(
-                    $"Source set '{name}' declares 'optional: true' without a 'reason'. An " +
-                    "intentionally empty set must record why it is empty.");
-            }
-
-        }
-
-        private void AddMembers(string name, ArchitectureSourceSet set, SortedSet<string> resolved)
-        {
-            int index = 0;
-            foreach (string member in set.Members)
-            {
-                int memberIndex = index++;
-                if (string.IsNullOrWhiteSpace(member))
-                {
-                    continue;
-                }
-
-                if (!IsInUniverse(set.Kind, member))
-                {
-                    throw new InvalidOperationException(
-                        $"Source set '{name}' lists member '{member}' that is not declared in " +
-                        $"{UniverseName(set.Kind)}. A set must not introduce sources the policy does " +
-                        "not analyze.");
-                }
-
-                resolved.Add(member);
-                _selectors.TryAdd((name, member), member);
-                _itemLocations.TryAdd((name, member), ItemLocation(name, "members", memberIndex));
-            }
-        }
-
-        private void AddGlobMatches(string name, ArchitectureSourceSet set, SortedSet<string> resolved)
-        {
-            IReadOnlyList<string> universe = Universe(set.Kind);
-
-            int index = 0;
-            foreach (string glob in set.Globs)
-            {
-                int globIndex = index++;
-                if (string.IsNullOrWhiteSpace(glob))
-                {
-                    continue;
-                }
-
-                if (universe.Count == 0 && !(set.Kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
-                {
-                    throw new InvalidOperationException(
-                        $"Source set '{name}' declares glob '{glob}' but {UniverseName(set.Kind)} is " +
-                        "empty. Declare the inputs the glob may resolve against.");
-                }
-
-                string[] matches = set.Kind == ArchitectureSourceSetKind.Project
-                    ? universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray()
-                    : universe.Where(candidate => NamespaceGlobPattern.Parse(glob).Match(candidate).Matched).ToArray();
-
-                if (matches.Length == 0 && !set.Optional)
-                {
-                    throw new InvalidOperationException(
-                        $"Source set '{name}' declares glob '{glob}' that matches nothing in " +
-                        $"{UniverseName(set.Kind)}. Fix the glob, or declare the set " +
-                        "'optional: true' with a reason if the absence is intentional.");
-                }
-
-                ArchitecturePolicySourceLocation? globLocation = ItemLocation(name, "globs", globIndex);
-                foreach (string candidate in matches)
-                {
-                    resolved.Add(candidate);
-                    _selectors.TryAdd((name, candidate), glob);
-                    _itemLocations.TryAdd((name, candidate), globLocation);
-                }
-            }
-        }
-
-        // The set's own root location (source_sets.<name>) with "/<field>/<index>" appended - the
-        // authored member/glob entry that actually produced a given resolved source, rather than
-        // just the set it came from.
-        private ArchitecturePolicySourceLocation? ItemLocation(string setName, string field, int index)
-        {
-            ArchitecturePolicySourceLocation? setLocation = _document.Provenance.LocationForSourceSet(setName);
-            if (setLocation is null)
-            {
-                return null;
-            }
-
-            string path = ArchitecturePolicyProvenancePath.AppendIndex(
-                ArchitecturePolicyProvenancePath.AppendProperty(setLocation.YamlPath, field), index);
-            return _document.Provenance.TryGetLocation(path, out ArchitecturePolicySourceLocation? location)
-                ? location
-                : setLocation with { YamlPath = path };
-        }
-
-        private bool IsInUniverse(ArchitectureSourceSetKind kind, string value)
-        {
-            IReadOnlyList<string> universe = Universe(kind);
-
-            // A policy that declares no targets or no projects is a small policy that names its
-            // sources directly; there is nothing to check the member against in that case.
-            return (universe.Count == 0 && !(kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
-                || universe.Contains(value, StringComparer.Ordinal);
-        }
-
-        private IReadOnlyList<string> Universe(ArchitectureSourceSetKind kind) => kind switch
-        {
-            ArchitectureSourceSetKind.Assembly => _document.Analysis.TargetAssemblies,
-            ArchitectureSourceSetKind.Layer => _document.Layers.Keys.ToArray(),
-            _ => _projectUniverse ?? _document.Analysis.Projects
-        };
-
-        private static string UniverseName(ArchitectureSourceSetKind kind) => kind switch
-        {
-            ArchitectureSourceSetKind.Assembly => "'analysis.target_assemblies'",
-            ArchitectureSourceSetKind.Layer => "'layers'",
-            _ => "'analysis.projects'"
-        };
-
-        private static string Describe(ArchitectureSourceSetKind kind) => kind switch
-        {
-            ArchitectureSourceSetKind.Assembly => "assembly",
-            ArchitectureSourceSetKind.Layer => "layer",
-            _ => "project"
-        };
-    }
 }

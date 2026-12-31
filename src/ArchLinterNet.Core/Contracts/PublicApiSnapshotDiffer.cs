@@ -22,6 +22,23 @@ public static class PublicApiSnapshotDiffer
         IReadOnlyCollection<PublicApiSnapshotEntry> declared,
         IReadOnlyCollection<PublicApiSnapshotEntry> actual)
     {
+        return DiffCore(declared, actual, work: null);
+    }
+
+    internal static PublicApiDelta DiffWithWork(
+        IReadOnlyCollection<PublicApiSnapshotEntry> declared,
+        IReadOnlyCollection<PublicApiSnapshotEntry> actual,
+        PublicApiSnapshotDiffWork work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return DiffCore(declared, actual, work);
+    }
+
+    private static PublicApiDelta DiffCore(
+        IReadOnlyCollection<PublicApiSnapshotEntry> declared,
+        IReadOnlyCollection<PublicApiSnapshotEntry> actual,
+        PublicApiSnapshotDiffWork? work)
+    {
         ArgumentNullException.ThrowIfNull(declared);
         ArgumentNullException.ThrowIfNull(actual);
 
@@ -52,7 +69,7 @@ public static class PublicApiSnapshotDiffer
 
         Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity = GroupByIdentity(unmatchedActual);
         Dictionary<(string, string), List<PublicApiSnapshotEntry>> declaredByIdentity =
-            GroupByIdentity(BindWildcards(unmatchedDeclared, actualByIdentity));
+            GroupByIdentity(BindWildcards(unmatchedDeclared, actualByIdentity, work));
 
         foreach ((string Assembly, string Identity) key in declaredByIdentity.Keys.Concat(actualByIdentity.Keys)
                      .Distinct()
@@ -117,9 +134,11 @@ public static class PublicApiSnapshotDiffer
     // removal, which is the honest outcome for an inline entry the policy never attributed.
     private static List<PublicApiSnapshotEntry> BindWildcards(
         List<PublicApiSnapshotEntry> declared,
-        Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity)
+        Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity,
+        PublicApiSnapshotDiffWork? work)
     {
         List<PublicApiSnapshotEntry> bound = new(declared.Count);
+        Dictionary<string, string>? ordinalFirstAssemblyByIdentity = null;
 
         foreach (PublicApiSnapshotEntry entry in declared)
         {
@@ -129,17 +148,41 @@ public static class PublicApiSnapshotDiffer
                 continue;
             }
 
-            string identity = PublicApiSignatureIdentity.Compute(entry.Signature);
-            string? assembly = actualByIdentity.Keys
-                .Where(key => string.Equals(key.Item2, identity, StringComparison.Ordinal))
-                .Select(key => key.Item1)
-                .OrderBy(name => name, StringComparer.Ordinal)
-                .FirstOrDefault();
+            ordinalFirstAssemblyByIdentity ??= BuildOrdinalFirstAssemblyByIdentity(actualByIdentity, work);
+            if (work is not null)
+            {
+                work.WildcardBindingLookups++;
+            }
 
-            bound.Add(assembly == null ? entry : entry with { AssemblyName = assembly });
+            string identity = PublicApiSignatureIdentity.Compute(entry.Signature);
+            bound.Add(ordinalFirstAssemblyByIdentity.TryGetValue(identity, out string? assembly)
+                ? entry with { AssemblyName = assembly }
+                : entry);
         }
 
         return bound;
+    }
+
+    private static Dictionary<string, string> BuildOrdinalFirstAssemblyByIdentity(
+        Dictionary<(string, string), List<PublicApiSnapshotEntry>> actualByIdentity,
+        PublicApiSnapshotDiffWork? work)
+    {
+        Dictionary<string, string> ordinalFirstAssemblyByIdentity = new(StringComparer.Ordinal);
+        foreach ((string Assembly, string Identity) key in actualByIdentity.Keys)
+        {
+            if (work is not null)
+            {
+                work.ActualIdentityGroupsIndexedForWildcardBinding++;
+            }
+
+            if (!ordinalFirstAssemblyByIdentity.TryGetValue(key.Identity, out string? existingAssembly)
+                || StringComparer.Ordinal.Compare(key.Assembly, existingAssembly) < 0)
+            {
+                ordinalFirstAssemblyByIdentity[key.Identity] = key.Assembly;
+            }
+        }
+
+        return ordinalFirstAssemblyByIdentity;
     }
 
     private static List<PublicApiSnapshotEntry> Group(

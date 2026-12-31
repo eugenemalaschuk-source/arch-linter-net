@@ -20,7 +20,7 @@ internal static class ArchitectureSourceSetInclusionResolver
 
     internal static SourceSelectionState ResolveIncludedSources<TContract>(
         ArchitectureContractDocument document,
-        ArchitectureSourceSetExpander.SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         string group,
         TContract contract,
         string authoredId,
