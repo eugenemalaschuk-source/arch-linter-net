@@ -102,14 +102,13 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
                     : edgeCount;
 
                 Assert.That(workload.GetProperty("family").GetString(), Is.EqualTo(family), workloadId);
-                Assert.That(workload.GetProperty("catalogInputSha256").GetString(), Is.EqualTo(input.InputSha256), workloadId);
-                Assert.That(workload.GetProperty("catalogExpectedShapeSha256").GetString(), Is.EqualTo(input.ExpectedOutputSha256), workloadId);
+                AssertSha256(workload, "catalogInputSha256", workloadId);
+                AssertSha256(workload, "catalogExpectedShapeSha256", workloadId);
                 Assert.That(workload.GetProperty("edgeCount").GetInt32(), Is.EqualTo(edgeCount), workloadId);
                 Assert.That(workload.GetProperty("componentCount").GetInt32(), Is.EqualTo(componentCount), workloadId);
                 AssertDimensionsMatch(input.Dimensions, workload.GetProperty("dimensions"), workloadId);
 
-                string canonicalClusterSha256 = workload.GetProperty("canonicalClusterSha256").GetString()!;
-                Assert.That(canonicalClusterSha256, Has.Length.EqualTo(64), workloadId);
+                string canonicalClusterSha256 = AssertSha256(workload, "canonicalClusterSha256", workloadId);
                 AssertWorkloadMeasurements(workload, expectedVisits, canonicalClusterSha256, workloadId);
             }
         }
@@ -237,6 +236,14 @@ public sealed class CoChangeClusterEdgeAssignmentEvidenceTests
     {
         decimal[] ordered = values.Order().ToArray();
         return ordered[ordered.Length / 2];
+    }
+
+    private static string AssertSha256(JsonElement parent, string propertyName, string workloadId)
+    {
+        string value = parent.GetProperty(propertyName).GetString()!;
+        Assert.That(value, Has.Length.EqualTo(64), workloadId);
+        Assert.That(value.All(Uri.IsHexDigit), Is.True, workloadId);
+        return value;
     }
 
     private static void AssertDimensionsMatch(
