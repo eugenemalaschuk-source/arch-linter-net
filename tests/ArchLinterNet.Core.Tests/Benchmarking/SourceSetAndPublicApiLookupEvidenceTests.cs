@@ -30,7 +30,7 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
         {
             SourceSetFixture fixture = CreateSourceSetFixture(layerCount);
             ArchitectureSourceSetLookupWork work = new();
-            ArchitectureSourceSetExpander.SourceSetResolver resolver =
+            ArchitectureSourceSetResolver resolver =
                 new(fixture.Document, work: work);
             ArchitectureSourceSetResolution resolution = resolver.Resolutions.Single();
             string canonicalSha256 = CanonicalSourceSetSha256(resolver, resolution);
@@ -112,7 +112,7 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
     {
         SourceSetFixture fixture = CreateSourceSetFixture(layerCount);
         ArchitectureSourceSetLookupWork work = new();
-        ArchitectureSourceSetExpander.SourceSetResolver observedResolver =
+        ArchitectureSourceSetResolver observedResolver =
             new(fixture.Document, work: work);
         string canonicalSha256 = CanonicalSourceSetSha256(observedResolver, observedResolver.Resolutions.Single());
         List<SourceSetSample> samples = [];
@@ -207,7 +207,7 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
         long retainedBefore = GC.GetTotalMemory(forceFullCollection: true);
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
-        ArchitectureSourceSetExpander.SourceSetResolver resolver = new(document);
+        ArchitectureSourceSetResolver resolver = new(document);
         double elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         long retainedBytes = GC.GetTotalMemory(forceFullCollection: true) - retainedBefore;
@@ -278,7 +278,7 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
     }
 
     private static string CanonicalSourceSetSha256(
-        ArchitectureSourceSetExpander.SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         ArchitectureSourceSetResolution resolution)
     {
         IEnumerable<string> canonical = resolution.ResolvedSources

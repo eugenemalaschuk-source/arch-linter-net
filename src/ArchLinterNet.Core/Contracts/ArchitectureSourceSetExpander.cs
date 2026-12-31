@@ -12,7 +12,7 @@ namespace ArchLinterNet.Core.Contracts;
 // and before the validator pipeline so every existing validator, the contract catalog, the
 // executor, baselines, coverage and the reporters keep seeing ordinary single-source contracts.
 // See openspec/changes/add-source-set-expansion/design.md.
-internal static partial class ArchitectureSourceSetExpander
+internal static class ArchitectureSourceSetExpander
 {
     // A bound, not a tuning knob: an authored contract that resolves past this many sources is far
     // more likely to be an over-broad glob than a reviewed policy, and an unbounded expansion would
@@ -23,7 +23,7 @@ internal static partial class ArchitectureSourceSetExpander
 
     public static void Expand(ArchitectureContractDocument document)
     {
-        SourceSetResolver resolver = new(document);
+        ArchitectureSourceSetResolver resolver = new(document);
         List<ArchitectureContractExpansion> expansions = new();
 
         Families.ArchitectureContractGroups groups = document.Contracts;
@@ -111,7 +111,7 @@ internal static partial class ArchitectureSourceSetExpander
                 .Select(project => project.Path)
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToArray();
-            SourceSetResolver resolver = new(document, universe);
+            ArchitectureSourceSetResolver resolver = new(document, universe);
             List<ArchitectureContractExpansion> expansions = new();
             ExpansionContext context = new(document, resolver, expansions);
             Families.ArchitectureContractGroups groups = document.Contracts;
@@ -146,7 +146,7 @@ internal static partial class ArchitectureSourceSetExpander
 
     private static void ExpandGroup<TContract>(
         ArchitectureContractDocument document,
-        SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         List<ArchitectureContractExpansion> expansions,
         string group,
         List<TContract> contracts,
@@ -230,7 +230,7 @@ internal static partial class ArchitectureSourceSetExpander
 
     private static List<TContract> ExpandContract<TContract>(
         ArchitectureContractDocument document,
-        SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         List<ArchitectureContractExpansion> expansions,
         string group,
         TContract contract)
@@ -306,7 +306,7 @@ internal static partial class ArchitectureSourceSetExpander
     // parameter-count gate under its authored-contract, not just resolved-source, threshold).
     private sealed record ExpansionContext(
         ArchitectureContractDocument Document,
-        SourceSetResolver Resolver,
+        ArchitectureSourceSetResolver Resolver,
         List<ArchitectureContractExpansion> Expansions);
 
     private readonly record struct SourceSetField(string Name, ArchitectureSourceSetKind Kind);

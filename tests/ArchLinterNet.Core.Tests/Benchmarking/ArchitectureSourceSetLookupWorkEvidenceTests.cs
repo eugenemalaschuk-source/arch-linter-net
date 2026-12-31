@@ -27,7 +27,7 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         string[] members = universe[^ExplicitMemberCount..];
         ArchitectureSourceSetLookupWork work = new();
 
-        ArchitectureSourceSetExpander.SourceSetResolver resolver = new(document, work: work);
+        ArchitectureSourceSetResolver resolver = new(document, work: work);
         ArchitectureSourceSetResolution resolution = resolver.Resolutions.Single();
         string[] expectedSources = universe.OrderBy(source => source, StringComparer.Ordinal).ToArray();
         long expectedScannedEntries = layerCount <= 32
@@ -69,9 +69,9 @@ public sealed class ArchitectureSourceSetLookupWorkEvidenceTests
         };
         ArchitectureSourceSetLookupWork work = new();
 
-        ArchitectureSourceSetExpander.SourceSetResolver? resolver = null;
+        ArchitectureSourceSetResolver? resolver = null;
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-            resolver = new ArchitectureSourceSetExpander.SourceSetResolver(document, work: work))!;
+            resolver = new ArchitectureSourceSetResolver(document, work: work))!;
 
         Assert.Multiple(() =>
         {

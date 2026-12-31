@@ -10,7 +10,7 @@ internal static class ArchitectureSourceSetExclusionApplicator
 {
     internal static List<ArchitectureExpandedContractExclusion> Apply<TContract>(
         ArchitectureContractDocument document,
-        ArchitectureSourceSetExpander.SourceSetResolver resolver,
+        ArchitectureSourceSetResolver resolver,
         string group,
         TContract contract,
         ArchitecturePolicySourceLocation? contractLocation,
