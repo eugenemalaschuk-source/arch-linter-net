@@ -89,21 +89,26 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
     [Test, Explicit("Captures issue #1143 lookup work, timing, allocation, and canonical evidence.")]
     public void CaptureLookupEvidence()
     {
+        List<string> sourceSetHashes = [];
         foreach (int size in _sizes)
         {
-            CaptureSourceSetSamples(size);
+            sourceSetHashes.Add(CaptureSourceSetSamples(size));
         }
 
+        List<string> publicApiHashes = [];
         foreach (int wildcardCount in _sizes)
         {
             foreach (int actualIdentityCount in _sizes)
             {
-                CapturePublicApiSamples(wildcardCount, actualIdentityCount);
+                publicApiHashes.Add(CapturePublicApiSamples(wildcardCount, actualIdentityCount));
             }
         }
+
+        Assert.That(sourceSetHashes, Has.Count.EqualTo(_sizes.Length));
+        Assert.That(publicApiHashes, Has.Count.EqualTo(_sizes.Length * _sizes.Length));
     }
 
-    private static void CaptureSourceSetSamples(int layerCount)
+    private static string CaptureSourceSetSamples(int layerCount)
     {
         SourceSetFixture fixture = CreateSourceSetFixture(layerCount);
         ArchitectureSourceSetLookupWork work = new();
@@ -149,9 +154,11 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
                 .Select(sample => sample.RetainedManagedBytesApproximate).ToArray(),
             canonicalSha256
         }));
+
+        return canonicalSha256;
     }
 
-    private static void CapturePublicApiSamples(int wildcardCount, int actualIdentityCount)
+    private static string CapturePublicApiSamples(int wildcardCount, int actualIdentityCount)
     {
         PublicApiSnapshotEntry[] declared = CreateWildcardDeclarations(wildcardCount);
         PublicApiSnapshotEntry[] actual = CreateActualEntries(actualIdentityCount);
@@ -191,6 +198,8 @@ public sealed class SourceSetAndPublicApiLookupEvidenceTests
             },
             canonicalSha256
         }));
+
+        return canonicalSha256;
     }
 
     private static SourceSetSample MeasureSourceSet(ArchitectureContractDocument document)

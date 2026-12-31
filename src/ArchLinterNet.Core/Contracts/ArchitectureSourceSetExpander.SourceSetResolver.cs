@@ -188,61 +188,97 @@ internal static partial class ArchitectureSourceSetExpander
         {
             IReadOnlyList<string> universe = Universe(set.Kind);
 
-            int index = 0;
+            int globIndex = 0;
             foreach (string glob in set.Globs)
             {
-                int globIndex = index++;
+                int currentGlobIndex = globIndex++;
                 if (string.IsNullOrWhiteSpace(glob))
                 {
                     continue;
                 }
 
-                if (universe.Count == 0 && !(set.Kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
+                AddGlobMatch(name, set, glob, currentGlobIndex, universe, resolved);
+            }
+        }
+
+        private void AddGlobMatch(
+            string name,
+            ArchitectureSourceSet set,
+            string glob,
+            int globIndex,
+            IReadOnlyList<string> universe,
+            SortedSet<string> resolved)
+        {
+            string[] matches = FindGlobMatches(name, set, glob, universe);
+            EnsureRequiredGlobMatched(name, set, glob, matches);
+
+            ArchitecturePolicySourceLocation? globLocation = ItemLocation(name, "globs", globIndex);
+            foreach (string candidate in matches)
+            {
+                resolved.Add(candidate);
+                _selectors.TryAdd((name, candidate), glob);
+                _itemLocations.TryAdd((name, candidate), globLocation);
+            }
+        }
+
+        private string[] FindGlobMatches(
+            string name,
+            ArchitectureSourceSet set,
+            string glob,
+            IReadOnlyList<string> universe)
+        {
+            EnsureGlobUniverseIsAvailable(name, set, glob, universe);
+
+            return set.Kind == ArchitectureSourceSetKind.Project
+                ? universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray()
+                : FindNamespaceGlobMatches(glob, universe);
+        }
+
+        private void EnsureGlobUniverseIsAvailable(
+            string name,
+            ArchitectureSourceSet set,
+            string glob,
+            IReadOnlyList<string> universe)
+        {
+            if (universe.Count == 0 && !(set.Kind == ArchitectureSourceSetKind.Project && _projectUniverse is not null))
+            {
+                throw new InvalidOperationException(
+                    $"Source set '{name}' declares glob '{glob}' but {UniverseName(set.Kind)} is " +
+                    "empty. Declare the inputs the glob may resolve against.");
+            }
+        }
+
+        private string[] FindNamespaceGlobMatches(string glob, IReadOnlyList<string> universe)
+        {
+            var pattern = NamespaceGlobPattern.Parse(glob);
+            if (_work is not null)
+            {
+                _work.NamespaceGlobParses++;
+            }
+
+            return universe.Where(candidate =>
+            {
+                if (_work is not null)
                 {
-                    throw new InvalidOperationException(
-                        $"Source set '{name}' declares glob '{glob}' but {UniverseName(set.Kind)} is " +
-                        "empty. Declare the inputs the glob may resolve against.");
+                    _work.NamespaceGlobCandidateChecks++;
                 }
 
-                string[] matches;
-                if (set.Kind == ArchitectureSourceSetKind.Project)
-                {
-                    matches = universe.Where(candidate => ProjectPathGlob.IsMatch(candidate, glob)).ToArray();
-                }
-                else
-                {
-                    var pattern = NamespaceGlobPattern.Parse(glob);
-                    if (_work is not null)
-                    {
-                        _work.NamespaceGlobParses++;
-                    }
+                return pattern.Match(candidate).Matched;
+            }).ToArray();
+        }
 
-                    matches = universe.Where(candidate =>
-                    {
-                        if (_work is not null)
-                        {
-                            _work.NamespaceGlobCandidateChecks++;
-                        }
-
-                        return pattern.Match(candidate).Matched;
-                    }).ToArray();
-                }
-
-                if (matches.Length == 0 && !set.Optional)
-                {
-                    throw new InvalidOperationException(
-                        $"Source set '{name}' declares glob '{glob}' that matches nothing in " +
-                        $"{UniverseName(set.Kind)}. Fix the glob, or declare the set " +
-                        "'optional: true' with a reason if the absence is intentional.");
-                }
-
-                ArchitecturePolicySourceLocation? globLocation = ItemLocation(name, "globs", globIndex);
-                foreach (string candidate in matches)
-                {
-                    resolved.Add(candidate);
-                    _selectors.TryAdd((name, candidate), glob);
-                    _itemLocations.TryAdd((name, candidate), globLocation);
-                }
+        private static void EnsureRequiredGlobMatched(
+            string name,
+            ArchitectureSourceSet set,
+            string glob,
+            IReadOnlyCollection<string> matches)
+        {
+            if (matches.Count == 0 && !set.Optional)
+            {
+                throw new InvalidOperationException(
+                    $"Source set '{name}' declares glob '{glob}' that matches nothing in " +
+                    $"{UniverseName(set.Kind)}. Fix the glob, or declare the set " +
+                    "'optional: true' with a reason if the absence is intentional.");
             }
         }
 
